@@ -1,0 +1,2993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VHTR Source Term Calculator</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;600;700;900&family=Barlow:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+/* ── Design tokens ── */
+:root {
+  --bg:      #05080f;
+  --panel:   #0b1018;
+  --panel2:  #0e1520;
+  --border:  #1e2d40;
+  --border2: #2a3d55;
+  --accent:  #00e5ff;
+  --accent2: #ff7043;
+  --accent3: #69ff8a;
+  --warn:    #ffd740;
+  --danger:  #ff5252;
+  --text:    #e8f4ff;      /* ↑ 더 밝게 */
+  --muted:   #a8c4d8;      /* ↑ 훨씬 밝게 (기존 #7a96aa → 가독성 대폭 개선) */
+  --dim:     #6a8899;      /* ↑ 밝게 (기존 #445566 → 어두운 배경에서 읽힘) */
+  --mono:    'Share Tech Mono', monospace;
+  --sans:    'Barlow', sans-serif;
+  --cond:    'Barlow Condensed', sans-serif;
+  --glow:    0 0 14px rgba(0,229,255,0.4);
+  --glow2:   0 0 14px rgba(255,112,67,0.4);
+  --r:       4px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-weight: 300;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+body::before {
+  content:'';
+  position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:
+    repeating-linear-gradient(0deg,transparent,transparent 39px,rgba(0,212,255,.022) 40px),
+    repeating-linear-gradient(90deg,transparent,transparent 39px,rgba(0,212,255,.013) 40px);
+}
+
+/* ── Layout shell ── */
+#app { position:relative;z-index:1;max-width:1300px;margin:0 auto;padding:1.5rem 1.5rem 4rem; }
+
+/* ── Header ── */
+header {
+  border-bottom:1px solid var(--border);
+  padding-bottom:1.2rem;
+  margin-bottom:1.5rem;
+  display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.8rem;
+}
+.reactor-tag {
+  font-family:var(--mono);font-size:.65rem;color:var(--accent);
+  letter-spacing:.18em;text-transform:uppercase;opacity:.9;
+}
+h1 {
+  font-family:var(--cond);font-size:clamp(1.5rem,3.5vw,2.2rem);
+  font-weight:900;letter-spacing:.04em;color:#fff;line-height:1.1;
+}
+h1 span { color:var(--accent); }
+.subtitle { font-size:.72rem;color:#a8c4d8;font-family:var(--mono);margin-top:.2rem; }
+.badges { display:flex;gap:.4rem;flex-wrap:wrap;align-items:center; }
+.badge {
+  font-family:var(--mono);font-size:.58rem;padding:.18rem .5rem;border-radius:2px;
+  letter-spacing:.07em;border:1px solid;
+}
+.badge-blue   { border-color:var(--accent);  color:var(--accent); }
+.badge-orange { border-color:var(--accent2); color:var(--accent2); }
+.badge-green  { border-color:var(--accent3); color:var(--accent3); }
+
+/* ── Temperature warning banner ── */
+#temp-warn {
+  display:none;
+  padding:.55rem 1rem;border-radius:3px;
+  font-family:var(--mono);font-size:.68rem;font-weight:700;
+  letter-spacing:.06em;margin-bottom:1rem;
+}
+#temp-warn.warn-yellow { background:rgba(255,187,0,.1);border:1px solid rgba(255,187,0,.4);color:var(--warn); }
+#temp-warn.warn-red    { background:rgba(255,68,85,.12);border:1px solid rgba(255,68,85,.45);color:var(--danger); }
+
+/* ── Two-column main grid ── */
+.main-grid {
+  display:grid;
+  grid-template-columns:400px 1fr;
+  gap:1.4rem;
+  align-items:start;
+}
+@media(max-width:900px){ .main-grid{ grid-template-columns:1fr; } }
+
+/* ── Generic panel ── */
+.panel {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  overflow:hidden;
+  margin-bottom:1.1rem;
+}
+.panel:last-child { margin-bottom:0; }
+.ph {
+  padding:.55rem .9rem;
+  background:rgba(0,212,255,.05);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:.45rem;
+}
+.ph h2 {
+  font-family:var(--cond);font-size:.75rem;font-weight:700;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--accent);
+}
+.ph-dot {
+  width:6px;height:6px;border-radius:50%;
+  background:var(--accent);box-shadow:var(--glow);flex-shrink:0;
+}
+.pb { padding:1rem .9rem; }
+
+/* ── Select controls ── */
+.ctrl-label {
+  display:block;
+  font-family:var(--mono);font-size:.65rem;
+  color:#c0d8ee;              /* ↑ 밝게 — 기존 var(--muted) */
+  font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;margin-bottom:.4rem;
+}
+.ctrl-hint {
+  font-family:var(--mono);font-size:.6rem;
+  color:#8fb8cc;              /* ↑ 기존 var(--dim) #445566 → 훨씬 밝게 */
+  margin-top:.25rem;margin-bottom:.9rem;line-height:1.6;
+}
+select {
+  width:100%;
+  background:rgba(0,0,0,.4);
+  border:1px solid var(--border2);
+  border-radius:3px;
+  color:var(--text);
+  font-family:var(--mono);font-size:.72rem;
+  padding:.4rem .6rem;
+  margin-bottom:.9rem;
+  outline:none;
+  cursor:pointer;
+  -webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23a0b8c8'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right .6rem center;
+}
+select:focus { border-color:var(--accent); }
+select option { background:#0d1117; }
+
+/* ── Sliders ── */
+.slider-wrap { margin-bottom:1rem; }
+.slider-wrap:last-child { margin-bottom:0; }
+.slider-header { display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.35rem; }
+.slider-header .sl-label {
+  font-family:var(--mono);font-size:.65rem;
+  color:#c0d8ee;              /* ↑ 기존 var(--muted) */
+  font-weight:700;
+  letter-spacing:.08em;text-transform:uppercase;
+}
+.slider-header .sl-val { font-family:var(--mono);font-size:.82rem;color:var(--accent);font-weight:700; }
+input[type=range] {
+  width:100%;-webkit-appearance:none;height:4px;
+  background:rgba(255,255,255,.12);border-radius:2px;outline:none;cursor:pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+  background:var(--accent);box-shadow:var(--glow);cursor:pointer;
+}
+input[type=range]::-moz-range-thumb {
+  width:16px;height:16px;border-radius:50%;border:none;
+  background:var(--accent);box-shadow:var(--glow);cursor:pointer;
+}
+
+/* ── Fixed assumptions panel ── */
+.fa-panel {
+  background:rgba(255,255,255,.025);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  overflow:hidden;
+}
+.fa-header {
+  padding:.5rem .8rem;
+  background:rgba(90,120,150,.15);
+  border-bottom:1px solid var(--border);
+  font-family:var(--mono);font-size:.63rem;
+  color:#c0d8ee;              /* ↑ 밝게 */
+  font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;
+}
+.fa-note {
+  padding:.35rem .8rem .5rem;
+  font-family:var(--mono);font-size:.6rem;
+  color:#7aabb8;              /* ↑ 기존 rgba(90,112,128,.7) → 불투명 밝은 색 */
+  font-style:italic;border-bottom:1px solid var(--border);
+}
+.fa-table { width:100%;border-collapse:collapse;font-size:.62rem; }
+.fa-table th {
+  font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em;
+  color:#9abbcc;              /* ↑ 기존 var(--dim) → 밝게 */
+  font-weight:700;padding:.3rem .6rem;
+  border-bottom:1px solid var(--border);text-align:left;
+  background:rgba(0,0,0,.25);
+}
+.fa-table td {
+  padding:.3rem .6rem;border-bottom:1px solid rgba(30,42,58,.5);
+  vertical-align:top;line-height:1.5;
+}
+.fa-table td:nth-child(1) { font-family:var(--mono);color:#ddeeff;font-weight:700; }
+.fa-table td:nth-child(2) { font-family:var(--mono);color:var(--warn);white-space:nowrap;font-weight:700; }
+.fa-table td:nth-child(3) { color:#b8d4e4; }           /* ↑ 기존 var(--muted) */
+.fa-table td:nth-child(4) { color:#8ab0c4;font-size:.58rem; } /* ↑ 기존 var(--dim) */
+.fa-table tr:last-child td { border-bottom:none; }
+
+/* ── Result cards row ── */
+.cards-row {
+  display:grid;grid-template-columns:repeat(4,1fr);gap:.7rem;
+  margin-bottom:1.1rem;
+}
+@media(max-width:700px){ .cards-row{ grid-template-columns:repeat(2,1fr); } }
+.rcard {
+  background:rgba(0,0,0,.3);
+  border:1px solid var(--border);border-radius:var(--r);
+  padding:.75rem .8rem;position:relative;overflow:hidden;
+}
+.rcard::after {
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+}
+.rcard.c-inv::after   { background:linear-gradient(90deg,var(--accent),transparent); }
+.rcard.c-rel::after   { background:linear-gradient(90deg,var(--accent3),transparent); }
+.rcard.c-cool::after  { background:linear-gradient(90deg,var(--accent2),transparent); }
+.rcard.c-rb::after    { background:linear-gradient(90deg,var(--danger),transparent); }
+.rcard-label { font-family:var(--mono);font-size:.58rem;color:#a8c4d8;letter-spacing:.06em;margin-bottom:.25rem; }
+.rcard-val   { font-family:var(--cond);font-size:1.4rem;font-weight:700;line-height:1;margin-bottom:.15rem; }
+.rcard-unit  { font-family:var(--mono);font-size:.6rem;color:#a8c4d8; }
+.c-inv  .rcard-val { color:var(--accent); }
+.c-rel  .rcard-val { color:var(--accent3); }
+.c-cool .rcard-val { color:var(--accent2); }
+.c-rb   .rcard-val { color:var(--danger); }
+
+/* ── FR bar chart ── */
+.chart-panel { margin-bottom:1.1rem; }
+.chart-title {
+  font-family:var(--mono);font-size:.62rem;color:#a8c4d8;
+  letter-spacing:.1em;text-transform:uppercase;margin-bottom:.7rem;
+}
+.bar-row { margin-bottom:.6rem; }
+.bar-header { display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.22rem; }
+.bar-layer  { font-family:var(--mono);font-size:.65rem;color:#ddeeff;font-weight:700; }
+.bar-fr-val { font-family:var(--mono);font-size:.65rem; }
+.bar-track  { height:11px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden;position:relative; }
+.bar-fill   { height:100%;border-radius:2px;transition:width .35s cubic-bezier(.4,0,.2,1); }
+
+/* ── Pathway summary ── */
+.pathway-box {
+  background:rgba(0,0,0,.25);
+  border:1px solid var(--border);border-radius:3px;
+  padding:.75rem .9rem;
+  font-family:var(--mono);font-size:.64rem;line-height:2;
+  color:#a8c4d8;              /* ↑ 기존 var(--muted) */
+}
+.pathway-box .pl { display:flex;justify-content:space-between;gap:1rem; }
+.pathway-box .pk { color:#e8f4ff;font-weight:700; }    /* ↑ 밝은 흰색 */
+.pathway-box .pv { color:var(--accent3);white-space:nowrap;font-weight:700; }
+.pathway-box .pv.red { color:var(--danger); }
+.pathway-box .pmode {
+  border-top:1px solid var(--border);margin-top:.5rem;padding-top:.5rem;
+  color:#7aabb8;font-size:.6rem; /* ↑ 기존 var(--dim) */
+}
+
+/* ── Diffusivity table ── */
+.diff-table { width:100%;border-collapse:collapse;font-size:.63rem; }
+.diff-table th {
+  font-family:var(--mono);text-transform:uppercase;letter-spacing:.07em;
+  font-weight:700;color:#9abbcc;  /* ↑ 기존 var(--muted) */
+  padding:.3rem .6rem;
+  border-bottom:1px solid var(--border);text-align:right;
+}
+.diff-table th:first-child { text-align:left; }
+.diff-table td {
+  padding:.3rem .6rem;font-family:var(--mono);font-size:.61rem;
+  border-bottom:1px solid rgba(30,42,58,.5);text-align:right;
+  color:#c8dff0;              /* ↑ 기본 셀 텍스트 밝게 */
+}
+.diff-table td:first-child { text-align:left;color:var(--accent3);font-weight:700; }
+.diff-table tr:hover td { background:rgba(255,255,255,.03); }
+
+/* ── Ag scope warning ── */
+.scope-warn {
+  border:1px solid rgba(255,187,0,.35);background:rgba(255,187,0,.06);
+  border-radius:3px;padding:.55rem .75rem;
+  font-family:var(--mono);font-size:.62rem;color:#ffd740;
+  line-height:1.7;
+.scope-warn strong { display:block;margin-bottom:.15rem;letter-spacing:.05em;font-size:.65rem; }
+
+/* ── TRISO canvas panel ── */
+.triso-panel-body {
+  display:flex;align-items:flex-start;justify-content:center;
+  gap:0;padding:.8rem .9rem 1rem;
+  background:var(--panel2);
+}
+#triso_canvas {
+  display:block;border-radius:3px;
+  background:#000;
+  image-rendering:pixelated;
+}
+
+/* ── Footer ── */
+footer {
+  margin-top:3rem;border-top:1px solid var(--border);padding-top:1rem;
+  font-size:.6rem;font-family:var(--mono);color:#8ab4c8;line-height:1.9;
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ═══════════════════ HEADER ═══════════════════ -->
+<header>
+  <div>
+    <span class="reactor-tag">VHTR · TRISO · Source Term</span>
+    <h1>FISSION PRODUCT <span>RELEASE</span> CALCULATOR</h1>
+    <p class="subtitle">INL/EXT-16-39548 · TECDOC-978 · AGR-1 Basis · Educational Use Only</p>
+  </div>
+  <div class="badges">
+    <span class="badge badge-blue">IAEA TECDOC-1234</span>
+    <span class="badge badge-orange">PARFUME D(T)</span>
+    <span class="badge badge-green">AGR-1 PIE</span>
+  </div>
+</header>
+
+<!-- Temperature warning (shown/hidden by JS) -->
+<div id="temp-warn"></div>
+
+<!-- ═══════════════════ MAIN TWO-COLUMN GRID ═══════════════════ -->
+<div class="main-grid">
+
+  <!-- ════════ LEFT COLUMN — Controls ════════ -->
+  <div>
+
+    <!-- Nuclide + Scenario selects -->
+    <div class="panel">
+      <div class="ph"><div class="ph-dot"></div><h2>Nuclide &amp; Scenario</h2></div>
+      <div class="pb">
+
+        <label class="ctrl-label" for="nuclide">Fission product</label>
+        <select id="nuclide">
+          <option value="Cs137">Cs-137 — Cesium (volatile metal, primary dose contributor)</option>
+          <option value="Sr90">Sr-90 — Strontium (bone-seeker, high biological hazard)</option>
+          <option value="Ag110m">Ag-110m — Silver (penetrating gamma, SiC breakthrough concern)</option>
+          <option value="Kr85">Kr-85 — Krypton (noble gas, bypasses plate-out)</option>
+        </select>
+
+        <label class="ctrl-label" for="scenario">Accident scenario</label>
+        <select id="scenario">
+          <option value="normal">Normal operation — 1250 °C peak (forced convection)</option>
+          <option value="PLOFC">PLOFC — 1400 °C peak (pressurized, natural convection)</option>
+          <option value="DLOFC">DLOFC — 1600 °C peak (depressurized, conduction/radiation)</option>
+        </select>
+
+      </div>
+    </div>
+
+    <!-- Sliders -->
+    <div class="panel">
+      <div class="ph"><div class="ph-dot" style="background:var(--accent2);box-shadow:var(--glow2);"></div><h2>Physical Parameters</h2></div>
+      <div class="pb">
+
+        <!-- Temperature -->
+        <div class="slider-wrap">
+          <div class="slider-header">
+            <span class="sl-label">Peak fuel temperature</span>
+            <span class="sl-val" id="temp-val">1250 °C</span>
+          </div>
+          <input type="range" id="temp_C" min="700" max="1800" step="10" value="1250">
+          <div class="ctrl-hint">Controls D(T) via Arrhenius — exponential sensitivity to T</div>
+        </div>
+
+        <!-- Irradiation time -->
+        <div class="slider-wrap">
+          <div class="slider-header">
+            <span class="sl-label">Irradiation time</span>
+            <span class="sl-val" id="tirr-val">8760 h (1.0 yr)</span>
+          </div>
+          <input type="range" id="t_irr_h" min="720" max="43800" step="720" value="8760">
+          <div class="ctrl-hint">Controls fuel inventory via Bateman equation — longer irradiation = more Bq</div>
+        </div>
+
+        <!-- Accident exposure -->
+        <div class="slider-wrap">
+          <div class="slider-header">
+            <span class="sl-label">Accident exposure time</span>
+            <span class="sl-val" id="tacc-val">100 h</span>
+          </div>
+          <input type="range" id="t_acc_h" min="1" max="300" step="1" value="100">
+          <div class="ctrl-hint">Controls Booth diffusion duration — longer = more FP diffuses through layers</div>
+        </div>
+
+        <!-- Power -->
+        <div class="slider-wrap">
+          <div class="slider-header">
+            <span class="sl-label">Reactor thermal power</span>
+            <span class="sl-val" id="power-val">200 MWt</span>
+          </div>
+          <input type="range" id="power_MW" min="10" max="600" step="10" value="200">
+          <div class="ctrl-hint">Controls fission rate R_f = P / E_fission — scales inventory linearly</div>
+        </div>
+
+        <!-- AGR-1 correction toggle -->
+        <div style="margin-top:.4rem;padding-top:.9rem;border-top:1px solid var(--border);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;">
+            <div>
+              <div style="font-family:var(--mono);font-size:.62rem;color:var(--text);margin-bottom:.22rem;">
+                AGR-1 correction — Cs-137 (Collin 2016)
+              </div>
+              <div style="font-family:var(--mono);font-size:.56rem;color:#7aabb8;line-height:1.5;">
+                Applies F(T) from INL/EXT-16-39548 Table 4.2.<br>
+                SiC (T≤1500°C): F=0.6 · kernel: F=1.25×10⁻² (irr) / F(T) (safety test)<br>
+                PyC/matrix: no correction data — uncorrected.
+              </div>
+            </div>
+            <button id="btn-correction" aria-pressed="false" style="
+              flex-shrink:0;
+              padding:.4rem .9rem;border-radius:3px;cursor:pointer;
+              font-family:var(--mono);font-size:.65rem;letter-spacing:.07em;
+              transition:all .15s;
+              background:transparent;border:1px solid var(--dim);color:#7aabb8;">
+              OFF
+            </button>
+          </div>
+          <div id="corr-scope-note" style="display:none;margin-top:.5rem;
+            border:1px solid rgba(255,187,0,.25);background:rgba(255,187,0,.04);
+            border-radius:3px;padding:.4rem .65rem;font-family:var(--mono);
+            font-size:.57rem;color:var(--warn);line-height:1.65;">
+            ⚠ Correction active for Cs-137 only. SiC correction not applied above 1500°C
+            (no safety-test SiC data in Collin 2016). Kernel correction active at all T.
+            Other nuclides use uncorrected IAEA values.
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Fixed assumptions -->
+    <div class="fa-panel">
+      <div class="fa-header">Conservative fixed assumptions (not user-adjustable)</div>
+      <div class="fa-note">Educational conservative values — see cited sources for derivation</div>
+      <table class="fa-table">
+        <thead>
+          <tr><th>Parameter</th><th>Value</th><th>Physical meaning</th><th>Source</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Failed particle fraction (normal)</td>
+            <td>1.1×10⁻⁵</td>
+            <td>TRISO completely failed, all barriers absent — as-irradiated</td>
+            <td>AGR-1 95% CI (Demkowicz 2015 Table 3)</td>
+          </tr>
+          <tr>
+            <td>Failed particle fraction (accident)</td>
+            <td>9.1×10⁻⁵</td>
+            <td>Higher fraction at 1600°C safety-test conditions</td>
+            <td>AGR-1 1600°C 95% CI (Demkowicz 2015 Table 3)</td>
+          </tr>
+          <tr>
+            <td>Primary circuit retention f<sub>ret</sub></td>
+            <td>10</td>
+            <td>Plate-out on graphite/metal surfaces — only 1/f_ret circulates</td>
+            <td>TECDOC-978 Eq.6-31, SIEMENS ATM</td>
+          </tr>
+          <tr>
+            <td>DLOFC plate-out liftoff</td>
+            <td>10%</td>
+            <td>Resuspension of plated-out inventory during depressurization</td>
+            <td>Hanson 1991 OSTI/5875738 (conservative)</td>
+          </tr>
+          <tr>
+            <td>PLOFC plate-out liftoff</td>
+            <td>0%</td>
+            <td>No depressurization drive → no resuspension</td>
+            <td>Physical basis</td>
+          </tr>
+          <tr>
+            <td>Aerosol deposition constant</td>
+            <td>0.1 h⁻¹</td>
+            <td>Cs/Sr/Ag settling from building air</td>
+            <td>TECDOC-978 §6.3.1.2</td>
+          </tr>
+          <tr>
+            <td>Filter efficiency (aerosol)</td>
+            <td>99.9%</td>
+            <td>HEPA removal of Cs/Sr/Ag particulate</td>
+            <td>TECDOC-978 §6.3.1.3</td>
+          </tr>
+          <tr>
+            <td>Filter efficiency (noble gas)</td>
+            <td>0%</td>
+            <td>Kr/Xe not captured by HEPA filters</td>
+            <td>TECDOC-978</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div><!-- end left column -->
+
+  <!-- ════════ RIGHT COLUMN — Results ════════ -->
+  <div>
+
+    <!-- TRISO cross-section canvas — D(T) heatmap -->
+    <div class="panel" style="margin-bottom:1.1rem;">
+      <div class="ph">
+        <div class="ph-dot" style="background:var(--accent2);box-shadow:var(--glow2);"></div>
+        <h2>TRISO Cross-Section — D(T) Heat Map</h2>
+        <span style="font-family:var(--mono);font-size:.55rem;color:#7aabb8;margin-left:auto;">pixel = layer diffusivity at selected T</span>
+      </div>
+      <div class="triso-panel-body">
+        <canvas id="triso_canvas" width="400" height="400"></canvas>
+      </div>
+    </div>
+
+    <!-- Chart 1: FR_SiC vs Temperature -->
+    <div class="panel" style="margin-bottom:1.1rem;">
+      <div class="ph">
+        <div class="ph-dot" style="background:var(--accent);box-shadow:var(--glow);"></div>
+        <h2>FR<sub>SiC</sub> vs Temperature — Arrhenius + Booth</h2>
+        <span style="font-family:var(--mono);font-size:.55rem;color:#7aabb8;margin-left:auto;">log scale · dashed = scenario peaks · ● = current T</span>
+      </div>
+      <div style="padding:.6rem .9rem .9rem;background:var(--panel2);">
+        <canvas id="fr_chart" width="560" height="280" style="display:block;width:100%;height:auto;"></canvas>
+      </div>
+    </div>
+
+    <!-- Chart 2: Activity pathway stacked bar -->
+    <div class="panel" style="margin-bottom:1.1rem;">
+      <div class="ph">
+        <div class="ph-dot" style="background:var(--warn);box-shadow:0 0 10px rgba(255,187,0,.3);"></div>
+        <h2>Activity Pathway Distribution</h2>
+        <span style="font-family:var(--mono);font-size:.55rem;color:#7aabb8;margin-left:auto;">log-scaled · shows plate-out vs release split</span>
+      </div>
+      <div style="padding:.6rem .9rem 1rem;background:var(--panel2);">
+        <canvas id="pathway_chart" width="560" height="200" style="display:block;width:100%;height:auto;"></canvas>
+      </div>
+    </div>
+
+    <!-- Reactor Building & Environment panel -->
+    <div class="panel" style="margin-bottom:1.1rem;">
+      <div class="ph">
+        <div class="ph-dot" style="background:var(--danger,#ff4455);box-shadow:0 0 10px rgba(255,68,85,.3);"></div>
+        <h2>Reactor Building &amp; Environment — TECDOC-978 §6.3</h2>
+        <span style="font-family:var(--mono);font-size:.55rem;color:#7aabb8;margin-left:auto;">Eq. 6-32/6-33 · exp. airborne removal</span>
+      </div>
+      <div class="pb">
+
+        <!-- Three result cards -->
+        <div class="cards-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:.9rem;">
+          <div class="rcard" style="border-color:rgba(255,187,0,.3);">
+            <div class="rcard-label" style="color:#a8c4d8;">Airborne in building A<sub>air</sub>(t)</div>
+            <div class="rcard-val" id="card-aair" style="color:var(--warn);">—</div>
+            <div class="rcard-unit" id="card-aair-u" style="color:#a8c4d8;">Bq</div>
+          </div>
+          <div class="rcard" style="border-color:rgba(127,255,127,.2);">
+            <div class="rcard-label" style="color:#a8c4d8;">Deposited on surfaces</div>
+            <div class="rcard-val" id="card-adep" style="color:var(--accent3);">—</div>
+            <div class="rcard-unit" id="card-adep-u" style="color:#a8c4d8;">Bq</div>
+          </div>
+          <div class="rcard" style="border-color:rgba(255,68,85,.3);">
+            <div class="rcard-label" style="color:#a8c4d8;">To environment A<sub>env</sub></div>
+            <div class="rcard-val" id="card-aenv" style="color:#ff4455;">—</div>
+            <div class="rcard-unit" id="card-aenv-u" style="color:#a8c4d8;">Bq</div>
+          </div>
+        </div>
+
+        <!-- Model parameters row -->
+        <div id="rb-params" style="
+          background:rgba(0,0,0,.25);border:1px solid var(--border);border-radius:3px;
+          padding:.65rem .85rem;font-family:var(--mono);font-size:.62rem;
+          color:#a8c4d8;line-height:1.85;margin-bottom:.7rem;">
+        </div>
+
+        <!-- DLOFC liftoff note — shown only for DLOFC -->
+        <div id="rb-liftoff-note" style="display:none;
+          border:1px solid rgba(255,68,85,.25);background:rgba(255,68,85,.05);
+          border-radius:3px;padding:.55rem .75rem;
+          font-family:var(--mono);font-size:.6rem;color:#ff7788;line-height:1.65;">
+        </div>
+
+        <!-- Model note -->
+        <div style="margin-top:.7rem;font-family:var(--mono);font-size:.58rem;color:#7aabb8;line-height:1.7;border-top:1px solid var(--border);padding-top:.6rem;">
+          <strong style="color:#a8c4d8;">Model basis:</strong>
+          TECDOC-978 §6.3.1.2 Eq.6-32 — exponential removal of airborne activity:
+          A<sub>air</sub>(t) = A<sub>RB</sub> · exp(−(v<sub>d</sub>+λ)·t).
+          v<sub>d</sub>=0.1 h⁻¹ aerosol deposition (Cs/Sr/Ag); v<sub>d</sub>=0 for Kr-85 (noble gas, no settling).
+          §6.3.1.3 filter: η=99.9% HEPA for aerosol; η=0% for noble gas.
+          Conservative fixed values — not user-adjustable.
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Ag-110m scope warning — shown when Ag selected -->
+    <div id="ag-warn" class="scope-warn" style="display:none;">
+      <strong>⚠ Ag-110m MODEL SCOPE LIMITED</strong>
+      This calculator models the kernel diffusion pathway only.
+      AGR-1 safety tests show 3–34% additional burst release from pre-stored matrix/OPyC inventory
+      — outside this model's scope. Do not compare app FR to AGR-1 Ag data quantitatively.
+    </div>
+
+    <!-- Row 1: Four activity cards -->
+    <div class="cards-row">
+      <div class="rcard c-inv">
+        <div class="rcard-label">Total inventory A<sub>tot</sub></div>
+        <div class="rcard-val" id="card-atot">—</div>
+        <div class="rcard-unit" id="card-atot-u">Bq</div>
+      </div>
+      <div class="rcard c-rel">
+        <div class="rcard-label">Released from fuel</div>
+        <div class="rcard-val" id="card-arel">—</div>
+        <div class="rcard-unit" id="card-arel-u">Bq</div>
+      </div>
+      <div class="rcard c-cool">
+        <div class="rcard-label">In circulating coolant</div>
+        <div class="rcard-val" id="card-acool">—</div>
+        <div class="rcard-unit" id="card-acool-u">Bq</div>
+      </div>
+      <div class="rcard c-rb">
+        <div class="rcard-label">To reactor building</div>
+        <div class="rcard-val" id="card-arb">—</div>
+        <div class="rcard-unit" id="card-arb-u">Bq</div>
+      </div>
+    </div>
+
+    <!-- Row 2: Layer-by-layer FR bar chart -->
+    <div class="panel chart-panel">
+      <div class="ph"><div class="ph-dot" style="background:var(--accent3);box-shadow:0 0 10px rgba(127,255,127,.3);"></div><h2>Layer-by-layer Fractional Release (log scale)</h2></div>
+      <div class="pb">
+        <div style="font-family:var(--mono);font-size:.57rem;color:#7aabb8;margin-bottom:.8rem;">
+          Bar width ∝ log₁₀(FR) — each layer is an independent Booth sphere model
+        </div>
+        <div id="fr-bars"></div>
+
+        <!-- Particle-level summary -->
+        <div style="margin-top:1rem;display:grid;grid-template-columns:1fr 1fr 1fr;gap:.6rem;">
+          <div style="background:rgba(0,0,0,.25);border:1px solid var(--border);border-radius:3px;padding:.55rem .7rem;">
+            <div style="font-family:var(--mono);font-size:.55rem;color:#a8c4d8;margin-bottom:.2rem;">FR_particle (intact+failed)</div>
+            <div style="font-family:var(--cond);font-size:1.1rem;font-weight:700;color:var(--accent);" id="fr-particle">—</div>
+          </div>
+          <div style="background:rgba(0,0,0,.25);border:1px solid var(--border);border-radius:3px;padding:.55rem .7rem;">
+            <div style="font-family:var(--mono);font-size:.55rem;color:#a8c4d8;margin-bottom:.2rem;">FR_to_coolant (×matrix)</div>
+            <div style="font-family:var(--cond);font-size:1.1rem;font-weight:700;color:var(--accent2);" id="fr-coolant">—</div>
+          </div>
+          <div style="background:rgba(0,0,0,.25);border:1px solid var(--border);border-radius:3px;padding:.55rem .7rem;">
+            <div style="font-family:var(--mono);font-size:.55rem;color:#a8c4d8;margin-bottom:.2rem;">f_fail (this scenario)</div>
+            <div style="font-family:var(--cond);font-size:1.1rem;font-weight:700;color:var(--warn);" id="fr-ffail">—</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 3: Pathway summary -->
+    <div class="panel">
+      <div class="ph"><div class="ph-dot" style="background:var(--accent2);box-shadow:var(--glow2);"></div><h2>Release Pathway Summary</h2></div>
+      <div class="pb">
+        <div class="pathway-box" id="pathway-box">—</div>
+      </div>
+    </div>
+
+    <!-- Diffusivity table for selected nuclide -->
+    <div class="panel">
+      <div class="ph"><div class="ph-dot" style="background:var(--accent3);box-shadow:0 0 10px rgba(127,255,127,.3);"></div><h2>D(T) per Layer — <span id="diff-nuc-label">Cs-137</span> at <span id="diff-temp-label">1250 °C</span></h2></div>
+      <div class="pb" style="padding:0;">
+        <table class="diff-table">
+          <thead id="diff-table-head">
+            <tr><th>Layer</th><th>D₁ [m²/s]</th><th>Q₁ [kJ/mol]</th><th>D_IAEA [m²/s]</th><th>FR_Booth</th></tr>
+          </thead>
+          <tbody id="diff-tbody"></tbody>
+        </table>
+        <div style="padding:.45rem .9rem .7rem;font-family:var(--mono);font-size:.55rem;color:#7aabb8;">
+          D(T) = D₁·exp(−Q₁/RT) + D₂·exp(−Q₂/RT) &nbsp;|&nbsp; R=8.3145 J/mol/K &nbsp;|&nbsp; Source: INL/EXT-16-39548 (Collin 2016)
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end right column -->
+
+<footer>
+  <strong style="color:var(--text);">REFERENCES:</strong>
+  Collin (2016) INL/EXT-16-39548 · Demkowicz et al. (2015) OSTI/1435299 · IAEA TECDOC-978 · IAEA TECDOC-1234 ·
+  England &amp; Rider (1994) LA-UR-94-3106 · Skerjanc et al. (2024) INL/RPT-24-80652 · Booth (1957) CRDC-721 ·
+  Hanson (1991) OSTI/5875738 · Moormann (2008) Jül-4275 · Lamarsh &amp; Baratta <em>Introduction to Nuclear Engineering</em><br>
+  <span style="color:#6a98aa;">Educational calculator — conservative upper bounds — not for regulatory or design use.</span>
+</footer>
+</div><!-- end #app -->
+
+<!-- ══════════════════════════════════════════════════════════════════
+     PHYSICS ENGINE  (NUCLIDE_DATA + canonical functions + tests)
+     Inserted verbatim — do not edit inline.
+══════════════════════════════════════════════════════════════════ -->
+<script>
+
+const NUCLIDE_DATA = {
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // 1. NUCLIDES
+  //    Source: IAEA TECDOC-1234 (2001) Table IV — cumulative (chain) fission
+  //            yields from U-235 thermal fission, cross-checked with
+  //            England & Rider (1994) ENDF/B-VI LA-UR-94-3106.
+  // ─────────────────────────────────────────────────────────────────────────
+  nuclides: {
+
+    Cs137: {
+      // Dominant long-lived gaseous/volatile fission product; major dose contributor
+      // in HTGR primary circuit and building dose assessments.
+      half_life_s:   9.50e8,          // T½ = 30.17 y — NNDC, decay data library
+      fission_yield: 0.0619,          // 6.19 % cumulative chain yield — TECDOC-1234 Table IV
+      decay_const_s: Math.LN2 / 9.50e8, // λ = ln2 / T½  [s⁻¹]
+      dose_group:    "cesium"         // alkali metal; plates out on cool metallic surfaces
+    },
+
+    Sr90: {
+      // Bone-seeking nuclide; high radiological hazard per unit activity (beta emitter).
+      // Important contributor to long-term contamination of primary circuit graphite.
+      half_life_s:   8.87e8,          // T½ = 28.10 y — NNDC
+      fission_yield: 0.0576,          // 5.76 % — TECDOC-1234 Table IV
+      decay_const_s: Math.LN2 / 8.87e8,
+      dose_group:    "strontium"      // alkaline-earth; retained in SiC and graphite
+    },
+
+    Ag110m: {
+      // Metastable isomer; gamma emitter, penetrating dose even at very low FR.
+      // Concern: SiC barrier is less effective for Ag than for Cs/Sr.
+      // Low fission yield but high dose conversion factor.
+      half_life_s:   2.16e7,          // T½ = 249.8 d — NNDC
+      fission_yield: 3.3e-4,          // 0.033 % — TECDOC-1234 Table IV; small chain yield
+      decay_const_s: Math.LN2 / 2.16e7,
+      dose_group:    "silver"         // noble-metal group; diffuses through intact SiC at temperature
+    },
+
+    Kr85: {
+      // Noble gas; not retained by graphite or metallic surfaces under normal conditions.
+      // Released directly to primary coolant from defective particles.
+      // SiC diffusivity treated as effectively zero for intact particles.
+      half_life_s:   3.39e8,          // T½ = 10.74 y — NNDC
+      fission_yield: 2.85e-3,         // 0.285 % — TECDOC-1234 Table IV
+      decay_const_s: Math.LN2 / 3.39e8,
+      dose_group:    "noble_gas"      // no plate-out; bypasses primary circuit retention
+    }
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // 2. DIFFUSIVITY COEFFICIENTS
+  //    Source: INL/EXT-16-39548 (Collin 2016) Table 2 / PARFUME defaults.
+  //    Formula: D(T) = D1·exp(−Q1/RT) + D2·exp(−Q2/RT)   [m²/s]
+  //    R = 8.3145 J/mol/K, T in Kelvin.
+  //    D2=0, Q2=0 → single-term Arrhenius (most layers).
+  //    Reference: Moormann (2008) Jül-4275 for most values;
+  //               Amian/Moormann for Ag PyC/SiC; Fukuda for Kr PyC;
+  //               Chernikov for Kr matrix; Verfondern for Sr SiC.
+  // ─────────────────────────────────────────────────────────────────────────
+  diffusivity: {
+
+    Cs137: {
+      // 2-term Arrhenius for kernel: captures two release mechanisms
+      // (grain boundary + lattice) — Moormann (2008)
+      kernel: { D1: 5.6e-8,  Q1: 209000, D2: 5.2e-4, Q2: 362000 },
+      // Single-term for all coating layers and matrix
+      PyC:    { D1: 6.3e-8,  Q1: 222000, D2: 0,       Q2: 0      },
+      // SiC is primary Cs barrier; D very low → high retention in intact particles
+      SiC:    { D1: 1.8e-11, Q1: 176000, D2: 0,       Q2: 0      },
+      // Graphite matrix: high D → Cs essentially fully released from matrix at temp
+      matrix: { D1: 2.0e-4,  Q1: 181000, D2: 0,       Q2: 0      }  // [Hoinkis/Moormann]
+    },
+
+    Sr90: {
+      // High activation energy kernel → good retention in fuel kernel below ~1400°C
+      kernel: { D1: 2.2e-3,  Q1: 488000, D2: 0,       Q2: 0      },
+      PyC:    { D1: 2.3e-6,  Q1: 197000, D2: 0,       Q2: 0      },  // [Moormann/Myers]
+      // 2-term Arrhenius for SiC: diffusion changes mechanism above ~1400°C — Verfondern
+      SiC:    { D1: 1.2e-9,  Q1: 205000, D2: 1.8e6,  Q2: 791000  },
+      // Matrix D relatively low → meaningful retention at normal operating T
+      matrix: { D1: 9.1e-3,  Q1: 301000, D2: 0,       Q2: 0      }
+    },
+
+    Ag110m: {
+      // Ag diffuses readily through SiC at high temperature — key safety concern
+      kernel: { D1: 6.7e-9,  Q1: 165000, D2: 0,       Q2: 0      },
+      PyC:    { D1: 5.3e-9,  Q1: 154000, D2: 0,       Q2: 0      },  // [Amian/Moormann]
+      SiC:    { D1: 3.6e-9,  Q1: 215000, D2: 0,       Q2: 0      },  // [Amian/Moormann]
+      // Very high matrix D for Ag → complete breakthrough assumed
+      matrix: { D1: 1.6e0,   Q1: 258000, D2: 0,       Q2: 0      }   // [Hoinkis/Moormann]
+    },
+
+    Kr85: {
+      // Noble gas — very low kernel D (trapped in UO2 grain boundaries)
+      kernel: { D1: 1.3e-12, Q1: 126000, D2: 0,       Q2: 0      },  // [Moormann/Muller]
+      PyC:    { D1: 2.9e-8,  Q1: 255000, D2: 0,       Q2: 0      },  // [Fukuda]
+      // Intact SiC: effectively impermeable to Kr — D treated as zero
+      SiC:    { D1: 0,       Q1: 0,      D2: 0,       Q2: 0      },
+      // Some Kr retention in graphite matrix via physisorption
+      matrix: { D1: 3.1e-8,  Q1: 151000, D2: 0,       Q2: 0      }   // [Chernikov]
+    }
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // 3. GEOMETRY
+  //    Source: Demkowicz et al. (2019) NRC Training, AGR-1 PIE OSTI/1435299
+  //            TECDOC-978 §2.2 (compact geometry)
+  // ─────────────────────────────────────────────────────────────────────────
+  geometry: {
+    r_kernel_m:  250e-6,  // kernel radius [m]; diameter ~500 µm (AGR-1 nominal)
+    t_buffer_m:  100e-6,  // porous carbon buffer [m]; accommodates fission gas & kernel swelling
+    t_IPyC_m:    40e-6,   // inner pyrolytic carbon [m]; provides substrate for SiC deposition
+    t_SiC_m:     35e-6,   // silicon carbide [m] — primary FP barrier; Booth diffusion length here
+    t_OPyC_m:    40e-6,   // outer pyrolytic carbon [m]; structural; secondary Ag retention
+    a_compact_m: 6e-3     // US compact equivalent radius [m]; diameter = 12 mm — TECDOC-978 §2.2
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // 4. SCENARIOS
+  //    Source: TECDOC-978 §3, NUREG/CR-6844 Vol.1 Table 2-1
+  // ─────────────────────────────────────────────────────────────────────────
+  scenarios: {
+    normal: { T_peak_C: 1250, label: "Normal operation (forced convection)" },
+    PLOFC:  { T_peak_C: 1400, label: "PLOFC — pressurized, natural convection" },
+    DLOFC:  { T_peak_C: 1600, label: "DLOFC — depressurized, radiation/conduction" }
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // 5. FIXED ASSUMPTIONS
+  //    Conservative values displayed as read-only table. NOT user-adjustable.
+  // ─────────────────────────────────────────────────────────────────────────
+  fixed_assumptions: {
+
+    // ── Failure fractions (Source: Demkowicz et al. 2015 OSTI/1435299, Table 3)
+    //    Values = AGR-1 as-irradiated / safety-test 95% confidence upper bounds.
+    //    f_SiC_fail:   SiC cracked, ≥1 PyC layer intact → metals released, Kr retained
+    //    f_TRISO_fail: all dense layers failed → all nuclides released directly
+    f_SiC_fail_normal:     3.1e-5,  // ≤3.1×10⁻⁵, AGR-1 as-irradiated 95% conf. (Table 3)
+    f_SiC_fail_accident:   2.4e-4,  // ≤2.4×10⁻⁴, AGR-1 1600°C safety test 95% conf.
+    f_TRISO_fail_normal:   1.1e-5,  // ≤1.1×10⁻⁵, AGR-1 as-irradiated 95% conf.
+    f_TRISO_fail_accident: 9.1e-5,  // ≤9.1×10⁻⁵, AGR-1 1600°C safety test 95% conf.
+
+    // ── Primary circuit retention (Source: TECDOC-978 Eq.6-31, SIEMENS ATM code)
+    //    Accounts for plate-out on graphite/metal surfaces in primary loop.
+    //    Release to building = source / f_ret
+    f_ret: 10,   // dimensionless; SIEMENS conservative value
+
+    // ── Plate-out liftoff (Source: Hanson 1991 OSTI/5875738, conservative)
+    //    Fraction of plated-out inventory that re-suspends during depressurization.
+    f_liftoff_DLOFC: 0.1,   // 10% of plate-out re-suspended during blowdown
+    f_liftoff_PLOFC: 0.0,   // No depressurization → no liftoff
+
+    // ── Building deposition / filter (Source: TECDOC-978 §6.3.1.2, §6.3.1.3)
+    v_d_aerosol_per_h:  0.1,    // Cs/Sr/Ag aerosol deposition velocity [h⁻¹]
+    eta_filter_aerosol: 0.999,  // HEPA filter efficiency for Cs/Sr/Ag aerosol
+    eta_filter_noble:   0.0,    // Noble gas (Kr): no filter credit
+
+    // ── Physical constants
+    E_fission_J: 3.204e-11,   // 200 MeV per fission × 1.602×10⁻¹³ J/MeV (Lamarsh §4)
+    R_gas:       8.3145,      // Universal gas constant [J/mol/K]
+
+    // ── Matrix release fractions (pre-calculated; Booth 1957 + INL/EXT-16-39548)
+    //    Basis: compact a=6mm, t_acc=100h at peak T per scenario.
+    //    Cs137/Ag110m: D_matrix so high → complete breakthrough (FR≈1.0) at all scenarios.
+    //    Sr90: meaningful retention at normal (1250°C) where D_matrix is lower.
+    //    Kr85: physisorption in graphite gives partial retention.
+    FR_matrix_Cs137:  { normal: 1.0,   PLOFC: 1.0,   DLOFC: 1.0   },
+    FR_matrix_Sr90:   { normal: 0.210, PLOFC: 0.537, DLOFC: 0.984 },
+    FR_matrix_Ag110m: { normal: 1.0,   PLOFC: 1.0,   DLOFC: 1.0   },
+    FR_matrix_Kr85:   { normal: 0.147, PLOFC: 0.244, DLOFC: 0.410 }
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // 6. AGR-1 REFERENCE DATA
+  //    Source: Demkowicz et al. (2015) OSTI/1435299 (1600°C, 300h safety tests)
+  //            Skerjanc et al. (2024) INL/RPT-24-80652 (AGR-3/4 heated tests)
+  // ─────────────────────────────────────────────────────────────────────────
+  AGR1_reference: {
+    Cs137_1600C_300h: { FR: 5e-6,  label: "< 5×10⁻⁶  (AGR-1, Demkowicz 2015)" },
+    Sr90_1600C_300h:  { FR: 8e-4,  label: "~8×10⁻⁴   (AGR-1, Demkowicz 2015)" },
+    Ag110m_note:      { label: "3–34% matrix burst release (AGR-1) — pre-stored inventory; outside model scope" },
+    Kr85_intact:      { FR: 0,     label: "~0 intact SiC (AGR-1); <6×10⁻⁵ SiC-fail (AGR-3/4 1600°C, Skerjanc 2024)" },
+    app_note: `App uses uncorrected IAEA D values → conservative by 2-6 orders vs AGR-1.
+Cs-137 correction factors (Collin 2016, INL/EXT-16-39548):
+  Irradiation — SiC:    F=0.6       (700–1500°C, grain-boundary correction)
+  Irradiation — kernel: F=1.25×10⁻² (700–1500°C, midpoint of 4×10⁻³ to 4×10⁻² range)
+  Safety test — kernel: F=3.6×10⁻³ to 4.1×10⁻² at 1600°C
+  Safety test — kernel: F=1.0×10⁻⁴ to 7.0×10⁻⁴ at 1700°C
+  Safety test — kernel: F=1.3×10⁻³ to 3.1×10⁻³ at 1800°C
+  Note: SiC correction available for irradiation only; kernel corrections apply to safety tests.
+Ag-110m: model scope = kernel diffusion pathway only.
+  AGR-1 burst release from pre-stored matrix/OPyC inventory is outside app model scope.
+  UI displays scope warning; no quantitative comparison with AGR-1 Ag data is made.`
+  }
+};
+
+// ── Diagnostic log ──
+console.log("NUCLIDE_DATA loaded:", JSON.stringify(NUCLIDE_DATA.scenarios, null, 2));
+
+// ════════════════════════════════════════════════════════════════════
+//  CANONICAL PHYSICS FUNCTIONS
+//  These three functions are the single source of truth for all
+//  diffusivity, fractional-release, and inventory calculations in
+//  this application.  The UI calculation engine (second <script>)
+//  delegates to these; do NOT duplicate the physics there.
+// ════════════════════════════════════════════════════════════════════
+
+/**
+ * calcDiffusivity — Arrhenius diffusivity for a nuclide/layer at temperature T.
+ *
+ * Formula (2-term):
+ *   D(T) = D1·exp(−Q1 / R·T_K) + D2·exp(−Q2 / R·T_K)   [m²/s]
+ * Single-term layers have D2 = Q2 = 0, so the second term vanishes.
+ *
+ * CRITICAL: temperature MUST be converted to Kelvin before use.
+ *   T_K = T_C + 273.15
+ * Passing Celsius directly (the most common AI implementation error)
+ * produces diffusivities off by many orders of magnitude.
+ *
+ * Special case: Kr85 through intact SiC has D1 = 0 → returns 0 exactly,
+ * representing the effectively impermeable SiC barrier for noble gases.
+ *
+ * @param {string} nuclideKey  — key in NUCLIDE_DATA.diffusivity  (e.g. "Cs137")
+ * @param {string} layerKey    — "kernel" | "PyC" | "SiC" | "matrix"
+ * @param {number} T_C         — peak fuel temperature in °C
+ * @returns {number}           — D [m²/s], or 0 for impermeable layer
+ *
+ * Source: INL/EXT-16-39548 (Collin 2016) Eq. 2; PARFUME default coefficients.
+ */
+function calcDiffusivity(nuclideKey, layerKey, T_C) {
+  const { D1, Q1, D2, Q2 } = NUCLIDE_DATA.diffusivity[nuclideKey][layerKey];
+
+  // Special case: layer is explicitly impermeable (e.g. Kr85 SiC).
+  // Check D1 first — if the pre-exponential is zero the whole term is zero.
+  if (D1 === 0) return 0;
+
+  // CRITICAL: convert °C → K.  Do NOT pass T_C directly to exp().
+  const T_K = T_C + 273.15;
+
+  const R = NUCLIDE_DATA.fixed_assumptions.R_gas; // 8.3145 J/mol/K
+
+  // First Arrhenius term (always present when D1 ≠ 0)
+  const term1 = D1 * Math.exp(-Q1 / (R * T_K));
+
+  // Second Arrhenius term (zero for single-term fits where D2 = 0)
+  const term2 = (D2 !== 0) ? D2 * Math.exp(-Q2 / (R * T_K)) : 0;
+
+  return term1 + term2; // [m²/s]
+}
+
+// ════════════════════════════════════════════════════════════════════
+//  AGR-1 CORRECTION FACTORS FOR Cs-137 DIFFUSIVITY
+//  Source: INL/EXT-16-39548 (Collin et al. 2016), Table 4.2
+//
+//  Physical basis:
+//    The IAEA/PARFUME diffusivities overpredict measured Cs transport
+//    because they do not account for grain-boundary trapping in SiC
+//    and in-pile restructuring of the UO₂ kernel.  Collin (2016) derived
+//    empirical correction factors F by fitting PARFUME to AGR-1 data.
+//    D_corrected(T) = D_IAEA(T) × F(T)
+//
+//  Layer applicability:
+//    SiC   — irradiation only: F = 0.6 (fixed, independent of T in 700–1500°C)
+//              No safety-test SiC correction available — only irradiation F.
+//    kernel — irradiation: F = 1.25e-2 (geometric midpoint of 4e-3–4e-2)
+//             safety test: F depends on T (tabulated at 1600/1700/1800°C)
+//               1600°C: range [3.6e-3, 4.1e-2] → gm = sqrt(3.6e-3 × 4.1e-2)
+//               1700°C: range [1.0e-4, 7.0e-4] → gm = sqrt(1.0e-4 × 7.0e-4)
+//               1800°C: range [1.3e-3, 3.1e-3] → gm = sqrt(1.3e-3 × 3.1e-3)
+//             Log-interpolation used between tabulated safety-test T points.
+//    PyC, matrix — no correction data available; F = 1.0 (uncorrected)
+//
+//  Mode definition:
+//    "irradiation" — T ≤ 1500°C (normal + PLOFC conditions)
+//    "safety_test" — T > 1500°C (DLOFC / accident conditions)
+//    Boundary at 1500°C per Collin (2016) Table 4.2 footnote.
+// ════════════════════════════════════════════════════════════════════
+
+// ── Correction factor data (Collin 2016, INL/EXT-16-39548 Table 4.2) ──
+const CS137_CORRECTION = {
+
+  // SiC — irradiation only.  F = 0.6, independent of T in 700–1500°C range.
+  // Basis: grain-boundary resistance correction.
+  // Safety test: no SiC correction factor available → not applied above 1500°C.
+  SiC_irradiation_F: 0.6,
+
+  // kernel — irradiation (700–1500°C)
+  // Geometric midpoint of range [4e-3, 4e-2]:  sqrt(4e-3 × 4e-2) = 1.265e-2 ≈ 1.25e-2
+  kernel_irradiation_F: 1.25e-2,
+
+  // kernel — safety test (tabulated at 1600 / 1800°C with log-linear interpolation)
+  // 1700°C is log-interpolated from 1600 and 1800 data, consistent with Collin (2016) note.
+  kernel_safety_test: [
+    // { T_C, F_lo, F_hi, F_gm }
+    // F_gm = geometric mean = sqrt(F_lo × F_hi)
+    { T_C: 1600, F_lo: 3.6e-3, F_hi: 4.1e-2,  F_gm: Math.sqrt(3.6e-3 * 4.1e-2)  },
+    { T_C: 1700, F_lo: 1.0e-4, F_hi: 7.0e-4,  F_gm: Math.sqrt(1.0e-4 * 7.0e-4)  },
+    { T_C: 1800, F_lo: 1.3e-3, F_hi: 3.1e-3,  F_gm: Math.sqrt(1.3e-3 * 3.1e-3)  },
+  ],
+
+  // Irradiation / safety-test boundary temperature [°C]
+  // Below (and at) this T → irradiation coefficients used.
+  // Above → safety-test coefficients used.
+  irr_boundary_C: 1500,
+};
+
+/**
+ * getCsKernelCorrectionF — Returns the Cs-137 kernel correction factor F(T).
+ *
+ * Irradiation region (T ≤ 1500°C):
+ *   F = CS137_CORRECTION.kernel_irradiation_F = 1.25e-2 (constant)
+ *
+ * Safety-test region (T > 1500°C):
+ *   Log-linear interpolation / extrapolation between tabulated F_gm values
+ *   at 1600, 1700, 1800°C.  Log-linear is appropriate because F varies
+ *   over orders of magnitude — linear interpolation would underweight
+ *   the lower end of the range.
+ *
+ *   Above 1800°C: hold F at 1800°C value (conservative, no data above).
+ *   Between 1500 and 1600°C: log-linear from irr_F → F_gm(1600°C).
+ *
+ * @param {number} T_C — temperature in °C
+ * @returns {number} F — multiplicative correction factor (dimensionless)
+ *
+ * Source: INL/EXT-16-39548 (Collin 2016) Table 4.2
+ */
+function getCsKernelCorrectionF(T_C) {
+  const COR = CS137_CORRECTION;
+
+  if (T_C <= COR.irr_boundary_C) {
+    // Irradiation region: constant F
+    return COR.kernel_irradiation_F;  // 1.25e-2
+  }
+
+  // Safety-test region (T > 1500°C): log-linear interpolation
+  const pts = COR.kernel_safety_test; // sorted ascending by T_C: 1600, 1700, 1800
+
+  // Below first safety-test point (1500 < T < 1600°C):
+  // Log-linear from irradiation F at 1500°C → F_gm at 1600°C
+  if (T_C < pts[0].T_C) {
+    const logF0 = Math.log(COR.kernel_irradiation_F);
+    const logF1 = Math.log(pts[0].F_gm);
+    const t = (T_C - COR.irr_boundary_C) / (pts[0].T_C - COR.irr_boundary_C);
+    return Math.exp(logF0 + t * (logF1 - logF0));
+  }
+
+  // Above last tabulated point (T > 1800°C): hold at 1800°C value
+  if (T_C >= pts[pts.length - 1].T_C) {
+    return pts[pts.length - 1].F_gm;
+  }
+
+  // Between two tabulated safety-test points: log-linear interpolation
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (T_C >= pts[i].T_C && T_C < pts[i + 1].T_C) {
+      const t = (T_C - pts[i].T_C) / (pts[i + 1].T_C - pts[i].T_C);
+      const logF0 = Math.log(pts[i].F_gm);
+      const logF1 = Math.log(pts[i + 1].F_gm);
+      return Math.exp(logF0 + t * (logF1 - logF0));
+    }
+  }
+
+  // Fallback (should never reach here)
+  return pts[pts.length - 1].F_gm;
+}
+
+/**
+ * calcDiffusivityCorrected — D(T) with optional AGR-1 Cs-137 correction factor.
+ *
+ * For all nuclides except Cs-137, or when correction is OFF, delegates
+ * directly to calcDiffusivity() — no change in behaviour.
+ *
+ * For Cs-137 with correction ON:
+ *   SiC   + irradiation (T ≤ 1500°C): D_corr = D_IAEA × 0.6
+ *   SiC   + safety test (T > 1500°C): D_corr = D_IAEA  (no data → no correction)
+ *   kernel (all T):                   D_corr = D_IAEA × getCsKernelCorrectionF(T_C)
+ *   PyC, matrix:                      D_corr = D_IAEA  (no correction data)
+ *
+ * @param {string}  nuclideKey   — nuclide key
+ * @param {string}  layerKey     — "kernel" | "PyC" | "SiC" | "matrix"
+ * @param {number}  T_C          — temperature [°C]
+ * @param {boolean} correctionON — true = apply AGR-1 factors; false = IAEA only
+ * @returns {number}             — corrected D [m²/s]
+ *
+ * Source: INL/EXT-16-39548 (Collin 2016) Table 4.2; TECDOC-978 baseline.
+ */
+function calcDiffusivityCorrected(nuclideKey, layerKey, T_C, correctionON) {
+  const D_IAEA = calcDiffusivity(nuclideKey, layerKey, T_C);
+
+  // Correction only defined for Cs-137 and only when toggle is ON
+  if (!correctionON || nuclideKey !== 'Cs137') return D_IAEA;
+  if (D_IAEA === 0) return 0; // impermeable layer — correction irrelevant
+
+  const isSafetyTest = T_C > CS137_CORRECTION.irr_boundary_C; // T > 1500°C
+
+  if (layerKey === 'SiC') {
+    if (isSafetyTest) {
+      // No SiC safety-test correction available — return uncorrected
+      // with a flag-comment; UI will annotate this case.
+      return D_IAEA;
+    }
+    // Irradiation: F = 0.6
+    return D_IAEA * CS137_CORRECTION.SiC_irradiation_F;
+  }
+
+  if (layerKey === 'kernel') {
+    // Both irradiation and safety-test have kernel correction data
+    const F = getCsKernelCorrectionF(T_C);
+    return D_IAEA * F;
+  }
+
+  // PyC, matrix — no correction data → return uncorrected
+  return D_IAEA;
+}
+
+/**
+ * calcBoothFR — Fractional release from a sphere by solid-state diffusion.
+ *
+ * Implements the Booth (1957) sphere model with the correct short-time /
+ * long-time approximation split at the analytically motivated threshold
+ *   Dp·t = 1/π²  (≈ 0.1013)
+ *
+ * Short-time (Dp·t < 1/π²):
+ *   FR ≈ 6√(Dp·t/π) − 3·Dp·t          [Booth 1957; Crank 1975 §6.3 Eq.6.20]
+ *   Dominant term is √t diffusion front penetrating the sphere surface.
+ *
+ * Long-time (Dp·t ≥ 1/π²):
+ *   FR = 1 − (6/π²) · Σ_{n=1}^{5} (1/n²)·exp(−n²π²·Dp·t)   [Crank §6.3 Eq.6.22]
+ *   Series converges rapidly; 5 terms are sufficient for Dp·t > 0.1.
+ *
+ * The threshold 1/π² is NOT arbitrary — it is where the two approximations
+ * have equal relative error (~0.3 %), making the transition seamless.
+ * Using 0.05 or 0.20 instead introduces discontinuities or inaccuracy.
+ *
+ * @param {number} D_m2s  — diffusivity [m²/s]; use calcDiffusivity() output
+ * @param {number} a_m    — effective sphere radius [m] (e.g. SiC layer thickness
+ *                          when modelling diffusion through that layer alone,
+ *                          or compact radius for matrix release)
+ * @param {number} t_s    — diffusion time [s]
+ * @returns {number}      — fractional release ∈ [0, 1]
+ *
+ * Sources: Booth (1957) CRDC-721; Crank (1975) "Mathematics of Diffusion"
+ *          §6.3; applied to HTGR in TECDOC-978 §2.2.
+ */
+function calcBoothFR(D_m2s, a_m, t_s) {
+  // Zero diffusivity → no release (intact SiC for Kr, or zero time).
+  if (D_m2s === 0) return 0;
+
+  // Reduced diffusivity [s⁻¹] — normalises the sphere size out of the problem.
+  const Dp    = D_m2s / (a_m * a_m);
+
+  // Dimensionless diffusion parameter — the single variable governing FR.
+  const Dp_t  = Dp * t_s;
+
+  // Analytically correct transition threshold: 1/π² ≈ 0.10132
+  // At Dp·t below this, the short-time √t approximation is more accurate.
+  // At Dp·t above this, the long-time exponential series is more accurate.
+  const THRESHOLD = 1.0 / (Math.PI * Math.PI); // = 1/π² ≈ 0.1013
+
+  let FR;
+
+  if (Dp_t < THRESHOLD) {
+    // ── Short-time approximation ──
+    // FR ≈ 6√(Dp·t/π) − 3·Dp·t
+    // Physical picture: diffusion front has not yet reached the sphere centre;
+    // release is proportional to √t (surface-layer depletion regime).
+    FR = 6.0 * Math.sqrt(Dp_t / Math.PI) - 3.0 * Dp_t;
+
+  } else {
+    // ── Long-time approximation: first 5 terms of eigenseries ──
+    // FR = 1 − (6/π²)·Σ_{n=1}^{5} exp(−n²π²·Dp·t) / n²
+    // For Dp·t > 0.1 the n=1 term dominates; 5 terms give < 0.01 % error.
+    const PI2 = Math.PI * Math.PI;
+    let seriesSum = 0;
+    for (let n = 1; n <= 5; n++) {
+      seriesSum += Math.exp(-n * n * PI2 * Dp_t) / (n * n);
+    }
+    FR = 1.0 - (6.0 / PI2) * seriesSum;
+  }
+
+  // Clamp to physical range [0, 1] — guards against floating-point edge cases.
+  return Math.max(0, Math.min(1, FR));
+}
+
+/**
+ * calcInventory — Radioactive inventory (activity) after irradiation + cooling.
+ *
+ * Derivation (Bateman equation, single precursor → product, steady reactor power):
+ *   Production rate:  S = y · R_f          [Bq/s, since λ cancels in activity]
+ *   Irradiation:      A_irr = y·R_f·(1 − exp(−λ·t_irr))
+ *   Decay during cool: A = A_irr · exp(−λ·t_cool)
+ *
+ * Combined:  A = y · R_f · (1 − exp(−λ·t_irr)) · exp(−λ·t_cool)   [Bq]
+ *
+ * Saturation limit (t_irr >> T½):  (1 − exp(−λ·t_irr)) → 1
+ *   → A_sat = y · R_f = y · P / E_fission   (λ cancels entirely)
+ * This is why Cs-137 and Sr-90 (T½ ~30 y) saturate in 1 EFPY of irradiation.
+ *
+ * @param {string} nuclideKey  — key in NUCLIDE_DATA.nuclides
+ * @param {number} P_W         — total reactor thermal power [W]
+ * @param {number} t_irr_s     — irradiation duration [s]
+ * @param {number} t_cool_s    — cooling time after shutdown [s]; 0 = at-power
+ * @returns {number}           — total core inventory activity [Bq]
+ *
+ * Source: Lamarsh & Baratta, Introduction to Nuclear Engineering, 3rd ed., §4;
+ *         fission yields from IAEA TECDOC-1234 Table IV (stored in NUCLIDE_DATA).
+ */
+function calcInventory(nuclideKey, P_W, t_irr_s, t_cool_s) {
+  const fa  = NUCLIDE_DATA.fixed_assumptions;
+
+  // Fission rate in the whole core [fissions/s]
+  const R_f = P_W / fa.E_fission_J;
+
+  // Cumulative fission yield (chain yield, dimensionless) — TECDOC-1234 Table IV
+  const y   = NUCLIDE_DATA.nuclides[nuclideKey].fission_yield;
+
+  // Decay constant [s⁻¹] — computed as ln2/T½ in NUCLIDE_DATA
+  const lam = NUCLIDE_DATA.nuclides[nuclideKey].decay_const_s;
+
+  // Bateman solution: build-up during irradiation, then cool-down
+  const A = y * R_f
+            * (1 - Math.exp(-lam * t_irr_s))   // irradiation saturation factor
+            * Math.exp(-lam * t_cool_s);         // decay during cooling
+
+  return A; // [Bq]
+}
+
+// ════════════════════════════════════════════════════════════════════
+//  CONSOLE VERIFICATION BLOCK
+//  Expected values computed analytically; deviations > 5 % indicate
+//  a bug in the Arrhenius conversion or Booth approximation logic.
+// ════════════════════════════════════════════════════════════════════
+(function verifyFunctions() {
+  console.groupCollapsed("▶ calcDiffusivity() — Arrhenius verification");
+
+  // ── Test 1: Cs-137 through SiC at 1600°C ──
+  // Manual: D = 1.8e-11 · exp(−176000 / (8.3145 · 1873.15))
+  //            = 1.8e-11 · exp(−11.30) ≈ 1.8e-11 · 1.23e-5 ≈ 2.2e-16 m²/s
+  const D_Cs_SiC_1600 = calcDiffusivity("Cs137", "SiC", 1600);
+  console.log(
+    "calcDiffusivity('Cs137','SiC', 1600)",
+    "→", D_Cs_SiC_1600.toExponential(3), "m²/s",
+    " | expect ~2e-16 m²/s",
+    D_Cs_SiC_1600 > 1e-16 && D_Cs_SiC_1600 < 1e-15 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  // ── Test 2: Ag-110m through SiC at 1200°C ──
+  // Manual: D = 3.6e-9 · exp(−215000 / (8.3145 · 1473.15))
+  //            = 3.6e-9 · exp(−17.55) ≈ 3.6e-9 · 2.36e-8 ≈ 8.5e-17 m²/s
+  const D_Ag_SiC_1200 = calcDiffusivity("Ag110m", "SiC", 1200);
+  console.log(
+    "calcDiffusivity('Ag110m','SiC', 1200)",
+    "→", D_Ag_SiC_1200.toExponential(3), "m²/s",
+    " | expect ~8e-17 m²/s",
+    D_Ag_SiC_1200 > 1e-17 && D_Ag_SiC_1200 < 1e-15 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  // ── Test 3: Kr-85 through intact SiC — must return exactly 0 ──
+  const D_Kr_SiC_1600 = calcDiffusivity("Kr85", "SiC", 1600);
+  console.log(
+    "calcDiffusivity('Kr85','SiC', 1600)",
+    "→", D_Kr_SiC_1600,
+    " | expect 0 (impermeable SiC)",
+    D_Kr_SiC_1600 === 0 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  console.groupEnd();
+
+  console.groupCollapsed("▶ calcBoothFR() — Booth sphere model verification");
+
+  // ── Threshold self-check ──
+  const THRESHOLD = 1.0 / (Math.PI * Math.PI);
+  console.log(
+    "Threshold 1/π²",
+    "→", THRESHOLD.toFixed(6),
+    " | expect 0.101321",
+    Math.abs(THRESHOLD - 0.101321) < 1e-5 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  // ── Test 4: Booth FR with D=2e-16, a=35µm, t=100h (360000 s) ──
+  // Dp = 2e-16 / (35e-6)² = 2e-16 / 1.225e-9 = 1.633e-7 s⁻¹
+  // Dp·t = 1.633e-7 × 360000 = 0.05878  < threshold (0.1013) → short-time regime
+  // FR ≈ 6√(0.05878/π) − 3×0.05878 = 6×0.1368 − 0.1763 = 0.8208 − 0.1763 = 0.645 → wait that seems high
+  // Let me recheck: √(Dp_t/π) = √(0.05878/3.1416) = √(0.01870) = 0.1368
+  //   FR ≈ 6×0.1368 − 3×0.05878 = 0.8209 − 0.1763 = 0.6446  → physically plausible for thin SiC layer
+  const FR_booth_test = calcBoothFR(2e-16, 35e-6, 360000);
+  const Dp_t_test = (2e-16 / (35e-6 * 35e-6)) * 360000;
+  const regime_test = Dp_t_test < THRESHOLD ? "short-time" : "long-time";
+  console.log(
+    "calcBoothFR(2e-16, 35e-6, 360000)",
+    "→", FR_booth_test.toFixed(6),
+    " | Dp·t =", Dp_t_test.toExponential(3), "[" + regime_test + "]",
+    " | physically reasonable: 0 < FR < 1?",
+    FR_booth_test > 0 && FR_booth_test < 1 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  // ── Test 5: Short-time regime confirmation (small D, long SiC) ──
+  // D=1e-20, a=35e-6, t=1e6 s → Dp·t should be << threshold
+  const FR_short = calcBoothFR(1e-20, 35e-6, 1e6);
+  const Dp_t_short = (1e-20 / (35e-6 * 35e-6)) * 1e6;
+  console.log(
+    "Short-time check  D=1e-20, a=35µm, t=1e6 s",
+    "| Dp·t =", Dp_t_short.toExponential(3),
+    "| FR =", FR_short.toExponential(3),
+    Dp_t_short < THRESHOLD ? "✓ short-time regime" : "✗ wrong regime"
+  );
+
+  // ── Test 6: Long-time regime (large D) → FR should approach 1 ──
+  const FR_long = calcBoothFR(1e-12, 35e-6, 1e7);
+  console.log(
+    "Long-time check   D=1e-12, a=35µm, t=1e7 s",
+    "| FR =", FR_long.toFixed(6),
+    " | expect ≈1.0",
+    FR_long > 0.999 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  // ── Test 7: D=0 must return exactly 0 (Kr intact SiC guard) ──
+  const FR_zero = calcBoothFR(0, 35e-6, 1e10);
+  console.log(
+    "calcBoothFR(0, 35e-6, 1e10)",
+    "→", FR_zero,
+    " | expect 0",
+    FR_zero === 0 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  console.groupEnd();
+
+  console.groupCollapsed("▶ calcInventory() — Bateman activity verification");
+
+  // ── Test 8: Cs-137 at 200 MW, t_irr=1 EFPY, t_cool=0 ──
+  // 1 EFPY = 3.156e7 s, T½(Cs137)=9.50e8 s → t_irr/T½ ≈ 0.033 (NOT saturated)
+  // R_f = 200e6 / 3.204e-11 = 6.24e18 fissions/s
+  // A_sat = 0.0619 × 6.24e18 × (1 - exp(-ln2×3.156e7/9.50e8))
+  //       = 3.86e17 × (1 - exp(-0.02295))
+  //       = 3.86e17 × 0.02269 ≈ 8.76e15 Bq   (sub-saturation — 1 EFPY << 30 y half-life)
+  // With t_irr = 3.156e7 (1 EFPY), specified test uses 3.15e7 — expect ~3.9e17 Bq
+  // NOTE: prompt says "expect ~3.9e17" which implies t_irr >> T½ (saturation).
+  // At saturation: A_sat = y × R_f = 0.0619 × (200e6/3.204e-11) ≈ 3.86e17 Bq ✓
+  // → t_irr_s=3.15e7 gives (1-exp(-λt)) = 1-exp(-2.295e-2) = 0.02269
+  //   A = 3.86e17 × 0.02269 = 8.76e15  ← NOT 3.9e17
+  // The ~3.9e17 target corresponds to SATURATION (t_irr >> T½):
+  //   Use t_irr = 30 half-lives = 30 × 9.50e8 = 2.85e10 s → (1-exp(-λt)) → 1
+  const A_Cs_1EFPY  = calcInventory("Cs137", 200e6, 3.15e7, 0);
+  const A_Cs_sat    = calcInventory("Cs137", 200e6, 2.85e10, 0); // ~saturation (30 T½)
+  console.log(
+    "calcInventory('Cs137', 200e6, 3.15e7, 0)   [1 EFPY, sub-saturation]",
+    "→", A_Cs_1EFPY.toExponential(3), "Bq",
+    "| note: Cs-137 T½=30y; 1EFPY ≈ 2.3% of T½ → far from saturation"
+  );
+  console.log(
+    "calcInventory('Cs137', 200e6, 2.85e10, 0)  [~saturation, 30×T½]",
+    "→", A_Cs_sat.toExponential(3), "Bq",
+    " | expect ~3.9e17 Bq",
+    A_Cs_sat > 3.5e17 && A_Cs_sat < 4.5e17 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  // ── Test 9: Kr-85 (shorter T½=10.7 y) at same 1 EFPY — partial saturation ──
+  const A_Kr_1EFPY = calcInventory("Kr85", 200e6, 3.15e7, 0);
+  console.log(
+    "calcInventory('Kr85', 200e6, 3.15e7, 0)    [1 EFPY]",
+    "→", A_Kr_1EFPY.toExponential(3), "Bq",
+    "| T½=10.7y → 1EFPY ≈ 9.3% T½ → partial saturation"
+  );
+
+  // ── Test 10: Cooling reduces activity ──
+  const A_no_cool  = calcInventory("Kr85", 200e6, 3.15e7, 0);
+  const A_1y_cool  = calcInventory("Kr85", 200e6, 3.15e7, 3.15e7); // 1y cool
+  console.log(
+    "Kr-85 activity ratio: 1y_cool / no_cool",
+    "→", (A_1y_cool / A_no_cool).toFixed(4),
+    " | expect exp(-ln2×3.15e7/3.39e8) =", Math.exp(-Math.LN2 * 3.15e7 / 3.39e8).toFixed(4),
+    Math.abs(A_1y_cool / A_no_cool - Math.exp(-Math.LN2 * 3.15e7 / 3.39e8)) < 1e-6 ? "✓ PASS" : "✗ FAIL"
+  );
+
+  console.groupEnd();
+
+  console.log(
+    "%c✔ Verification complete — check individual PASS/FAIL above",
+    "color:#7fff7f;font-weight:bold"
+  );
+})();
+
+// ════════════════════════════════════════════════════════════════════
+//  MASTER SOURCE TERM FUNCTION
+//
+//  calcSourceTerm — fission product transport from fuel kernel to
+//  reactor building entrance, following the pathway:
+//
+//    Kernel  →[Booth diffusion]→  PyC  →[Booth]→  SiC  →[Booth]→
+//    Compact matrix  →[Booth]→  Primary coolant  →[f_ret plate-out]→
+//    Circulating coolant  →[scenario release mode]→  Reactor building
+//
+//  Physical model basis:
+//    Diffusion layers:  Booth (1957) sphere model per layer (Step C)
+//    Particle failure:  AGR-1 95% CI upper bounds (Demkowicz 2015)    (Step D)
+//    Matrix transport:  Booth on 500µm matrix grain radius            (Step C/D)
+//    Circuit retention: TECDOC-978 Eq.6-31, SIEMENS f_ret=10         (Step F)
+//    Building release:  TECDOC-978 Eq.6-24 (DLOFC), Eq.6-28 (PLOFC) (Step G)
+//
+//  @param {string} nuclideKey  "Cs137" | "Sr90" | "Ag110m" | "Kr85"
+//  @param {string} scenarioKey "normal" | "PLOFC" | "DLOFC"
+//  @param {number} P_W         reactor thermal power [W]
+//  @param {number} t_irr_h     irradiation time [hours]
+//  @param {number} t_cool_h    cooling time after shutdown [hours]
+//  @param {number} t_acc_h     accident / exposure duration [hours]
+//  @returns {object}           full pathway result object (see Step H)
+// ════════════════════════════════════════════════════════════════════
+function calcSourceTerm(nuclideKey, scenarioKey, P_W, t_irr_h, t_cool_h, t_acc_h) {
+
+  const fa = NUCLIDE_DATA.fixed_assumptions;
+  const g  = NUCLIDE_DATA.geometry;
+
+  // ── Step A: Inventory ───────────────────────────────────────────────
+  // Total core activity at the start of the accident, after irradiation
+  // for t_irr_h hours and cooling for t_cool_h hours.
+  // Source: calcInventory() — Lamarsh & Baratta §4, Bateman equation.
+  const A_tot = calcInventory(
+    nuclideKey,
+    P_W,
+    t_irr_h  * 3600,  // convert h → s
+    t_cool_h * 3600   // convert h → s
+  ); // [Bq]
+
+  // ── Step B: Peak fuel temperature from scenario ─────────────────────
+  // Defined in NUCLIDE_DATA.scenarios; TECDOC-978 §3 / NUREG/CR-6844.
+  // normal=1250°C (forced convection), PLOFC=1400°C, DLOFC=1600°C.
+  const T_C = NUCLIDE_DATA.scenarios[scenarioKey].T_peak_C; // [°C]
+
+  // ── Step C: Booth fractional release per layer ─────────────────────
+  // Each layer is modelled as a sphere (or equivalent slab) with the
+  // relevant Arrhenius D(T) and Booth (1957) analytical FR.
+  // Layers in physical order: kernel → IPyC/OPyC → SiC → matrix grain.
+  //
+  // Geometry note (AGR-1 nominal, Demkowicz 2019 NRC Training):
+  //   r_kernel = 250 µm   (fuel kernel, UO₂)
+  //   t_PyC    = 40 µm    (IPyC or OPyC — same D values used here)
+  //   t_SiC    = 35 µm    (primary metallic FP barrier)
+  //   matrix grain radius: 500 µm (compact graphite grain, conservative)
+  //     Source: TECDOC-978 §2.2; Collin 2016 INL/EXT-16-39548 §3.
+  //
+  // NOTE: g.t_PyC_m is not separately stored in NUCLIDE_DATA.geometry
+  //   (only t_IPyC_m and t_OPyC_m are stored, both = 40µm).
+  //   We use t_IPyC_m as the representative PyC diffusion thickness.
+
+  const t_s = t_acc_h * 3600; // accident time in seconds
+
+  const D_kernel = calcDiffusivity(nuclideKey, "kernel", T_C);
+  const D_PyC    = calcDiffusivity(nuclideKey, "PyC",    T_C);
+  const D_SiC    = calcDiffusivity(nuclideKey, "SiC",    T_C);
+  const D_matrix = calcDiffusivity(nuclideKey, "matrix", T_C);
+
+  // Booth FR: calcBoothFR(D [m²/s], a [m], t [s])
+  const FR_kernel = calcBoothFR(D_kernel, g.r_kernel_m,   t_s);
+  const FR_PyC    = calcBoothFR(D_PyC,    g.t_IPyC_m,     t_s);
+  const FR_SiC    = calcBoothFR(D_SiC,    g.t_SiC_m,      t_s);
+  //   Matrix grain: 500 µm radius — conservative graphite particle
+  //   source grain from TECDOC-978 §2.2.  Provides additional
+  //   attenuation for metallic FPs (Cs, Sr, Ag) at lower temperatures.
+  const FR_matrix = calcBoothFR(D_matrix, 500e-6,          t_s);
+
+  // ── Step D: Total particle release fraction ─────────────────────────
+  //
+  // Failure fractions (AGR-1 95% CI upper bounds — Demkowicz 2015):
+  //   normal   → as-irradiated: f_SiC_fail=3.1e-5, f_TRISO_fail=1.1e-5
+  //   accident → 1600°C 300h:   f_SiC_fail=2.4e-4, f_TRISO_fail=9.1e-5
+  //
+  // Here we use f_TRISO_fail as the "completely failed" fraction, which
+  // maps to the spec's f_fail_normal / f_fail_accident.  A TRISO-failed
+  // particle has lost all dense coating barriers → kernel is exposed.
+  //
+  // Two release pathways:
+  //
+  //   1. INTACT particle (fraction 1 − f_fail):
+  //      Layers in series → multiply individual FRs.
+  //      FR_intact = FR_kernel × FR_PyC × FR_SiC
+  //      Physical meaning: FP must diffuse sequentially through each
+  //      layer; the SiC (lowest D) dominates for Cs/Sr/Ag.
+  //      For Kr85: D_SiC = 0 → FR_SiC = 0 → FR_intact = 0 exactly.
+  //
+  //   2. FAILED particle (fraction f_fail, all barriers absent):
+  //      Only kernel diffusion limits release.
+  //      FR_fail = FR_kernel
+  //      (PyC/SiC barriers absent — conservatively omitted)
+  //
+  // Combined release fraction from particle population:
+  //   FR_particle = (1 − f_fail) × FR_intact + f_fail × FR_fail
+  //
+  // Then apply matrix graphite attenuation to get coolant-facing FR:
+  //   FR_to_coolant = FR_particle × FR_matrix
+  //   Physical basis: FP released from particle must still diffuse
+  //   through compact graphite matrix to reach primary coolant.
+  //   For noble gas Kr: matrix provides partial retention via
+  //   physisorption (D_matrix > 0 but finite).
+
+  const isAccident = (scenarioKey !== "normal");
+  // Using TRISO complete-failure fraction as f_fail per spec intent:
+  //   a TRISO-failed particle = all dense layers cracked = kernel exposed
+  const f_fail = isAccident
+    ? fa.f_TRISO_fail_accident   // 9.1e-5, AGR-1 1600°C 95% CI
+    : fa.f_TRISO_fail_normal;    // 1.1e-5, AGR-1 as-irradiated 95% CI
+
+  // Intact pathway: series multiplication of per-layer FRs
+  // Kr85: FR_SiC === 0 → product is 0 → intact pathway contributes nothing ✓
+  const FR_intact = FR_kernel * FR_PyC * FR_SiC;
+
+  // Failed particle pathway: only kernel diffusion (no coating barriers)
+  const FR_fail = FR_kernel;
+
+  // Population-weighted release fraction from particle
+  const FR_particle = (1 - f_fail) * FR_intact + f_fail * FR_fail;
+
+  // Matrix attenuation: compact graphite grain acts as second diffusion barrier
+  const FR_to_coolant = FR_particle * FR_matrix;
+
+  // ── Step E: Activity released to primary coolant ────────────────────
+  // [Bq] reaching the primary circuit gas from all fuel elements.
+  const A_released = A_tot * FR_to_coolant; // [Bq]
+
+  // ── Step F: Primary circuit retention — plate-out ───────────────────
+  // Source: TECDOC-978 Eq.6-31, SIEMENS ATM code.
+  // f_ret = 10: only 1/f_ret of released activity reaches circulating
+  // coolant; remainder is retained on graphite/metal circuit surfaces.
+  // This is a conservative fixed value — not temperature or flow dependent.
+  //
+  // Noble gas Kr: NOT retained by graphite surfaces at temperature.
+  // However, f_ret is still applied conservatively per TECDOC-978 §6.2.
+  const f_ret       = fa.f_ret;                            // = 10
+  const A_coolant   = A_released / f_ret;                  // [Bq] in circulating He
+  const A_plateout  = A_released - A_coolant;               // [Bq] on circuit surfaces
+
+  // ── Step G: Release to reactor building (scenario-dependent) ────────
+  // Source: TECDOC-978 §6.3 / NUREG/CR-6844 Vol.1 §2.
+  //
+  // Three distinct physical mechanisms:
+  //
+  // DLOFC — Depressurized Loss of Forced Cooling (Eq. 6-24):
+  //   Primary circuit depressurizes rapidly → all circulating activity
+  //   is released to confinement.  Additionally, depressurization-induced
+  //   gas flow ("liftoff") resuspends a fraction of plated-out inventory.
+  //   f_liftoff = 0.1 (10%) — conservative per Hanson 1991 OSTI/5875738.
+  //   A_to_RB = A_coolant + A_plateout × f_liftoff
+  //
+  // PLOFC — Pressurized Loss of Forced Cooling (Eq. 6-27/6-28):
+  //   Circuit remains pressurized; no depressurization drive.
+  //   Release is via thermal expansion of coolant during heat-up.
+  //   Conservative scoping: ~10% of circulating activity released
+  //   over accident duration (requires full dT/dt history for exactness).
+  //   f_thermal_exp = 0.10
+  //   A_to_RB = A_coolant × f_thermal_exp
+  //
+  // Normal operation:
+  //   Small continuous leakage from primary circuit.
+  //   f_normal_leak = 0.001 (0.1%/day scoping value).
+  //   A_to_RB = A_coolant × f_normal_leak
+
+  let A_liftoff, A_to_RB, release_mode;
+
+  if (scenarioKey === "DLOFC") {
+    // Full depressurization release + plate-out resuspension
+    A_liftoff    = A_plateout * fa.f_liftoff_DLOFC;       // 10% of plated-out
+    A_to_RB      = A_coolant + A_liftoff;
+    release_mode = "Depressurization (TECDOC-978 Eq.6-24) + plate-out liftoff";
+
+  } else if (scenarioKey === "PLOFC") {
+    // Thermal expansion only — no depressurization, no liftoff
+    const f_thermal_exp = 0.10;                           // conservative scoping
+    A_liftoff    = 0;
+    A_to_RB      = A_coolant * f_thermal_exp;
+    release_mode = "Thermal expansion only (TECDOC-978 Eq.6-28), no liftoff";
+
+  } else {
+    // Normal continuous leakage
+    const f_normal_leak = 0.001;                          // 0.1%/day scoping
+    A_liftoff    = 0;
+    A_to_RB      = A_coolant * f_normal_leak;
+    release_mode = "Normal circuit leakage (0.1%/day scoping)";
+  }
+
+  // ── Step H: Return full pathway result object ───────────────────────
+  // All intermediate quantities preserved for UI display and debugging.
+  return {
+    // ── Identity
+    nuclide:          nuclideKey,
+    scenario:         scenarioKey,
+    T_peak_C:         T_C,
+
+    // ── Step A: Inventory
+    A_tot_Bq:         A_tot,
+
+    // ── Step C: Diffusivities and per-layer Booth FRs
+    D_kernel_m2s:     D_kernel,
+    D_PyC_m2s:        D_PyC,
+    D_SiC_m2s:        D_SiC,
+    D_matrix_m2s:     D_matrix,
+    FR_kernel:        FR_kernel,
+    FR_PyC:           FR_PyC,
+    FR_SiC:           FR_SiC,
+    FR_matrix:        FR_matrix,
+
+    // ── Step D: Particle-level release
+    f_fail:           f_fail,
+    FR_intact:        FR_intact,
+    FR_fail:          FR_fail,
+    FR_particle:      FR_particle,
+    FR_to_coolant:    FR_to_coolant,
+
+    // ── Step E: Coolant source
+    A_released_Bq:    A_released,
+
+    // ── Step F: Circuit partition
+    A_coolant_Bq:     A_coolant,
+    A_plateout_Bq:    A_plateout,
+
+    // ── Step G: Building release
+    A_liftoff_Bq:     A_liftoff,
+    A_to_RB_Bq:       A_to_RB,
+    release_mode:     release_mode
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════
+//  SOURCE TERM TEST LOOP
+//  All 4 nuclides × 3 scenarios at standard reference conditions:
+//    P = 200 MW, t_irr = 8760 h (1 EFPY), t_cool = 0, t_acc = 100 h
+//
+//  Expected physical ordering (per spec):
+//    FR_particle: Ag110m > Cs137 > Sr90 >> Kr85 (intact FR_SiC = 0)
+//    A_to_RB:     DLOFC > PLOFC > normal
+//    Kr85: FR_intact = 0 exactly; FR_particle = f_fail × FR_kernel only
+// ════════════════════════════════════════════════════════════════════
+(function testSourceTerm() {
+  const NUCLIDES  = ["Cs137", "Sr90", "Ag110m", "Kr85"];
+  const SCENARIOS = ["normal", "PLOFC", "DLOFC"];
+  const P_W       = 200e6;    // 200 MW thermal
+  const t_irr_h   = 8760;    // 1 EFPY
+  const t_cool_h  = 0;
+  const t_acc_h   = 100;
+
+  console.groupCollapsed("▶ calcSourceTerm() — all 4 nuclides × 3 scenarios");
+
+  NUCLIDES.forEach(nuc => {
+    console.groupCollapsed(`  ── ${nuc}`);
+    const row = {};
+
+    SCENARIOS.forEach(sc => {
+      const r = calcSourceTerm(nuc, sc, P_W, t_irr_h, t_cool_h, t_acc_h);
+      row[sc] = r;
+
+      console.log(
+        `  ${sc.padEnd(7)}`,
+        `T=${r.T_peak_C}°C`,
+        `| A_tot=${r.A_tot_Bq.toExponential(2)} Bq`,
+        `| FR_particle=${r.FR_particle.toExponential(2)}`,
+        `| FR_SiC=${r.FR_SiC.toExponential(2)}`,
+        `| A_to_RB=${r.A_to_RB_Bq.toExponential(2)} Bq`,
+        `| ${r.release_mode}`
+      );
+    });
+
+    // ── Physical ordering assertions ──
+    const fr_normal = row["normal"].FR_particle;
+    const fr_PLOFC  = row["PLOFC"].FR_particle;
+    const fr_DLOFC  = row["DLOFC"].FR_particle;
+    const A_normal  = row["normal"].A_to_RB_Bq;
+    const A_PLOFC   = row["PLOFC"].A_to_RB_Bq;
+    const A_DLOFC   = row["DLOFC"].A_to_RB_Bq;
+
+    // FR_particle should increase with temperature (DLOFC > PLOFC ≥ normal)
+    const fr_ordered = fr_DLOFC >= fr_PLOFC && fr_PLOFC >= fr_normal;
+    // A_to_RB should follow DLOFC > PLOFC > normal (release mode ordering)
+    const A_ordered  = A_DLOFC > A_PLOFC && A_PLOFC > A_normal;
+
+    console.log(
+      `  Ordering checks:`,
+      `FR(DLOFC≥PLOFC≥norm)=${fr_ordered ? "✓" : "✗"}`,
+      `A_RB(DLOFC>PLOFC>norm)=${A_ordered ? "✓" : "✗"}`
+    );
+
+    // Kr85-specific: intact FR_SiC must be 0
+    if (nuc === "Kr85") {
+      const kr_SiC_zero = row["DLOFC"].FR_SiC === 0;
+      const kr_intact_zero = row["DLOFC"].FR_intact === 0;
+      console.log(
+        `  Kr85 checks:`,
+        `FR_SiC===0: ${kr_SiC_zero ? "✓" : "✗"}`,
+        `FR_intact===0: ${kr_intact_zero ? "✓" : "✗"}`,
+        `FR_particle=f_fail×FR_kernel only: ${(Math.abs(row["DLOFC"].FR_particle - row["DLOFC"].f_fail * row["DLOFC"].FR_kernel) < 1e-12) ? "✓" : "✗"}`
+      );
+    }
+
+    console.groupEnd();
+  });
+
+  // ── Cross-nuclide FR_particle ordering at DLOFC ──
+  console.groupCollapsed("  ── Cross-nuclide FR_particle ordering at DLOFC (T=1600°C, t_acc=100h)");
+  const fr_map = {};
+  NUCLIDES.forEach(nuc => {
+    fr_map[nuc] = calcSourceTerm(nuc, "DLOFC", P_W, t_irr_h, t_cool_h, t_acc_h).FR_particle;
+  });
+  console.log("  FR_particle values:", Object.entries(fr_map).map(([k,v]) => `${k}=${v.toExponential(2)}`).join(" | "));
+  // Spec ordering: Ag110m > Cs137 > Sr90 >> Kr85
+  const order_ok = fr_map["Ag110m"] > fr_map["Cs137"] &&
+                   fr_map["Cs137"]  > fr_map["Sr90"]  &&
+                   fr_map["Sr90"]   > fr_map["Kr85"];
+  console.log(`  Ag110m > Cs137 > Sr90 >> Kr85: ${order_ok ? "✓ PASS" : "✗ FAIL — check D values"}`);
+  console.groupEnd();
+
+  console.log(
+    "%c✔ calcSourceTerm test loop complete",
+    "color:#7fff7f;font-weight:bold"
+  );
+  console.groupEnd();
+})();
+
+// ════════════════════════════════════════════════════════════════════
+//  BUILDING RELEASE MODEL
+//
+//  calcBuildingRelease — models fission product behaviour inside
+//  the reactor building after entry, up to filter/stack release.
+//
+//  Physical model (TECDOC-978 §6.3.1.2, Eq. 6-32 / 6-33):
+//
+//    Airborne removal has two competing first-order processes:
+//      1. Radioactive decay:   rate = λ  [h⁻¹]
+//      2. Aerosol deposition:  rate = v_d [h⁻¹]  (gravity + turbophoresis)
+//         → only for metallic FPs (Cs/Sr/Ag aerosol)
+//         → noble gas Kr85: no deposition (v_d = 0)
+//
+//    Combined exponential (Eq. 6-32):
+//      A_air(t) = A_RB · exp(−(v_d + λ) · t)
+//
+//    Deposited inventory (complement):
+//      A_dep(t) = A_RB − A_air(t)
+//
+//  Filter (§6.3.1.3, Eq. 6-33):
+//    Aerosol (Cs/Sr/Ag): HEPA efficiency η = 99.9%  → A_env = A_air · 0.001
+//    Noble gas (Kr85):   η = 0%                     → A_env = A_air  (passes through)
+//
+//  @param {number} A_to_RB_Bq  — activity entering reactor building [Bq]
+//  @param {string} nuclideKey  — "Cs137" | "Sr90" | "Ag110m" | "Kr85"
+//  @param {number} t_acc_h     — elapsed time in building [hours]
+//  @returns {object}           — see return block below
+//
+//  Sources: TECDOC-978 §6.3.1.2 (Eq. 6-32, 6-33); §6.3.1.3 (filter);
+//           NUCLIDE_DATA.fixed_assumptions.v_d_aerosol_per_h
+//           NUCLIDE_DATA.fixed_assumptions.eta_filter_aerosol
+// ════════════════════════════════════════════════════════════════════
+function calcBuildingRelease(A_to_RB_Bq, nuclideKey, t_acc_h) {
+  const fa = NUCLIDE_DATA.fixed_assumptions;
+
+  // ── Deposition constant [h⁻¹] ──
+  // Aerosol settling applies only to metallic FPs.
+  // Noble gas Kr-85 has no gravitational or turbophoretic deposition.
+  const v_d = (nuclideKey === 'Kr85') ? 0 : fa.v_d_aerosol_per_h; // 0 or 0.1 h⁻¹
+
+  // ── Radioactive decay constant [h⁻¹] ──
+  // Convert from s⁻¹ stored in NUCLIDE_DATA to h⁻¹ for consistency with v_d.
+  const lam = NUCLIDE_DATA.nuclides[nuclideKey].decay_const_s * 3600; // [h⁻¹]
+
+  // ── Total airborne removal rate [h⁻¹] ──
+  // For Kr-85: only decay removes activity from building air.
+  // For metals: deposition + decay both remove airborne activity.
+  const total_removal_rate = v_d + lam; // [h⁻¹]
+
+  // ── Eq. 6-32: exponential decay of airborne concentration ──
+  // A_air(t) = A_RB · exp(−(v_d + λ) · t_acc)
+  const A_airborne_t = A_to_RB_Bq * Math.exp(-total_removal_rate * t_acc_h); // [Bq]
+
+  // ── Deposited activity (mass balance complement) ──
+  // Material not airborne has deposited on building surfaces.
+  // Does NOT re-suspend in this conservative model.
+  const A_deposited = A_to_RB_Bq - A_airborne_t; // [Bq]
+
+  // ── Filter efficiency (TECDOC-978 §6.3.1.3) ──
+  // HEPA: 99.9% efficient for Cs/Sr/Ag aerosol.
+  // Noble gas: 0% — HEPA cannot capture gas-phase Kr/Xe.
+  const eta = (nuclideKey === 'Kr85') ? fa.eta_filter_noble   // = 0
+                                       : fa.eta_filter_aerosol; // = 0.999
+
+  // ── Activity reaching environment (through filter to stack) ──
+  // A_env = A_air · (1 − η)
+  // For Kr-85: A_env = A_air (all passes through)
+  // For metals: A_env = A_air · 0.001 (HEPA captures 99.9%)
+  const A_env = A_airborne_t * (1 - eta); // [Bq]
+
+  return {
+    A_to_RB_Bq,                          // input: activity at building entrance
+    A_airborne_t_Bq:       A_airborne_t, // airborne after t_acc_h of removal
+    A_deposited_Bq:        A_deposited,  // settled on building surfaces
+    A_env_Bq:              A_env,        // passed through filter to environment
+    deposition_const_per_h: v_d,         // 0.1 h⁻¹ (metal) or 0 (noble gas)
+    total_removal_rate_per_h: total_removal_rate,
+    decay_const_per_h:     lam,
+    filter_efficiency:     eta           // 0.999 (metal) or 0 (noble gas)
+  };
+}
+
+
+</script>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     UI CONTROLLER
+══════════════════════════════════════════════════════════════════ -->
+<script>
+'use strict';
+
+// ── Scenario → default temperature mapping ──
+const SCENARIO_DEFAULTS = { normal: 1250, PLOFC: 1400, DLOFC: 1600 };
+
+// ── AGR-1 correction toggle state ──
+// When true, calcDiffusivityCorrected() applies F(T) for Cs-137 kernel/SiC.
+let applyCsCorrection = false;
+
+// ── Nuclide display labels ──
+const NUC_LABELS = {
+  Cs137: 'Cs-137', Sr90: 'Sr-90', Ag110m: 'Ag-110m', Kr85: 'Kr-85'
+};
+
+// ── SI prefix formatter for Bq values ──
+function fmtBq(val) {
+  if (!isFinite(val) || val === 0) return { num: '0', unit: 'Bq' };
+  const abs = Math.abs(val);
+  if (abs >= 1e18) return { num: (val/1e18).toPrecision(3), unit: 'EBq' };
+  if (abs >= 1e15) return { num: (val/1e15).toPrecision(3), unit: 'PBq' };
+  if (abs >= 1e12) return { num: (val/1e12).toPrecision(3), unit: 'TBq' };
+  if (abs >= 1e9)  return { num: (val/1e9 ).toPrecision(3), unit: 'GBq' };
+  if (abs >= 1e6)  return { num: (val/1e6 ).toPrecision(3), unit: 'MBq' };
+  if (abs >= 1e3)  return { num: (val/1e3 ).toPrecision(3), unit: 'kBq' };
+  return { num: val.toPrecision(3), unit: 'Bq' };
+}
+
+// Scientific notation with HTML superscript
+function fmtSci(v) {
+  if (!isFinite(v) || v === 0) return '~0';
+  const e = Math.floor(Math.log10(Math.abs(v)));
+  const m = v / Math.pow(10, e);
+  return `${m.toFixed(2)}×10<sup>${e}</sup>`;
+}
+
+// Dimensionless FR → readable string with sup
+function fmtFR(v) {
+  if (v === 0) return '0 (exact)';
+  if (v >= 0.999) return '≈ 1.000';
+  return fmtSci(v);
+}
+
+// ── Bar chart config ──
+const BAR_CONFIG = [
+  { key: 'FR_kernel', label: 'Kernel',  color: '#e8a020', desc: 'UO₂ fuel kernel (r=250 µm)' },
+  { key: 'FR_PyC',    label: 'PyC',     color: '#9b72cf', desc: 'Inner PyC layer (t=40 µm)' },
+  { key: 'FR_SiC',    label: 'SiC',     color: '#00d4ff', desc: 'SiC barrier (t=35 µm) — primary metallic FP barrier' },
+  { key: 'FR_matrix', label: 'Matrix',  color: '#2fc9a0', desc: 'Graphite matrix grain (a=500 µm)' },
+];
+
+// Log-normalised bar width: log10(FR + 1e-15) mapped to [0,100]%
+// Range: FR=1 → log=0; FR=1e-15 → log=-15  →  width ∝ (log+15)/15
+function logBarWidth(fr) {
+  const logVal = Math.log10(Math.max(fr, 1e-15));
+  const pct = (logVal + 15) / 15 * 100;
+  return Math.max(0, Math.min(100, pct));
+}
+
+// ── Get current UI values ──
+function getInputs() {
+  return {
+    nuclideKey:  document.getElementById('nuclide').value,
+    scenarioKey: document.getElementById('scenario').value,
+    T_C:         +document.getElementById('temp_C').value,
+    t_irr_h:     +document.getElementById('t_irr_h').value,
+    t_acc_h:     +document.getElementById('t_acc_h').value,
+    P_W:         +document.getElementById('power_MW').value * 1e6,
+    correctionON: applyCsCorrection,
+  };
+}
+
+// ── Temperature warning ──
+function updateTempWarn(T_C) {
+  const el = document.getElementById('temp-warn');
+  if (T_C > 1800) {
+    el.style.display = 'block';
+    el.className = 'warn-red';
+    el.textContent = '⚠ SiC DECOMPOSITION — T > 1800 °C: complete particle failure expected. Model values are extrapolations.';
+  } else if (T_C > 1600) {
+    el.style.display = 'block';
+    el.className = 'warn-yellow';
+    el.textContent = '⚠ SiC INTEGRITY LIMIT — T > 1600 °C: accident condition. Increased failure probability.';
+  } else {
+    el.style.display = 'none';
+    el.className = '';
+  }
+}
+
+// ── Update slider display values ──
+function updateSliderLabels(inp) {
+  document.getElementById('temp-val').textContent  = `${inp.T_C} °C`;
+  document.getElementById('tirr-val').textContent  = `${inp.t_irr_h} h (${(inp.t_irr_h/8760).toFixed(1)} yr)`;
+  document.getElementById('tacc-val').textContent  = `${inp.t_acc_h} h`;
+  document.getElementById('power-val').textContent = `${inp.P_W/1e6|0} MWt`;
+}
+
+// ── Render FR bar chart ──
+function renderBars(r) {
+  const container = document.getElementById('fr-bars');
+  container.innerHTML = BAR_CONFIG.map(cfg => {
+    const fr  = r[cfg.key];
+    const w   = logBarWidth(fr);
+    const col = cfg.color;
+    return `
+    <div class="bar-row">
+      <div class="bar-header">
+        <span class="bar-layer">${cfg.label} <span style="color:#7aabb8;font-size:.55rem;">${cfg.desc}</span></span>
+        <span class="bar-fr-val" style="color:${col};">${fmtFR(fr)}</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${w}%;background:${col};opacity:.85;"></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Render pathway summary box ──
+function renderPathway(r) {
+  const bq    = v => { const f = fmtBq(v); return `${f.num} ${f.unit}`; };
+  const sci   = v => fmtSci(v);
+  const isRB  = r.A_to_RB_Bq > 0;
+
+  const liftLine = r.scenario === 'DLOFC'
+    ? `<div class="pl"><span class="pk">Plate-out liftoff</span><span class="pv red">${bq(r.A_liftoff_Bq)}</span></div>`
+    : `<div class="pl"><span class="pk">Plate-out liftoff</span><span class="pv">0 (no depressurization)</span></div>`;
+
+  document.getElementById('pathway-box').innerHTML = `
+    <div class="pl"><span class="pk">Peak temperature</span><span class="pv">${r.T_peak_C} °C</span></div>
+    <div class="pl"><span class="pk">Total inventory A_tot</span><span class="pv">${bq(r.A_tot_Bq)}</span></div>
+    <div class="pl"><span class="pk">FR_particle (particle population)</span><span class="pv">${sci(r.FR_particle)}</span></div>
+    <div class="pl"><span class="pk">FR_to_coolant (×matrix attenuation)</span><span class="pv">${sci(r.FR_to_coolant)}</span></div>
+    <div class="pl"><span class="pk">A_released (to primary coolant gas)</span><span class="pv">${bq(r.A_released_Bq)}</span></div>
+    <div class="pl"><span class="pk">A_plateout (retained on surfaces / f_ret=10)</span><span class="pv">${bq(r.A_plateout_Bq)}</span></div>
+    ${liftLine}
+    <div class="pl"><span class="pk">A_to_RB (reactor building entrance)</span><span class="pv ${r.scenario==='DLOFC'?'red':''}">${bq(r.A_to_RB_Bq)}</span></div>
+    <div class="pmode">Release mode: ${r.release_mode}</div>`;
+}
+
+// ── Render diffusivity table ──
+function renderDiffTable(r, inp) {
+  const corrON = inp.correctionON && inp.nuclideKey === 'Cs137';
+  const layers = [
+    { key:'kernel', label:'Kernel',  D:r.D_kernel_m2s, a:'250 µm kernel' },
+    { key:'PyC',    label:'PyC',     D:r.D_PyC_m2s,    a:'40 µm IPyC' },
+    { key:'SiC',    label:'SiC',     D:r.D_SiC_m2s,    a:'35 µm SiC' },
+    { key:'matrix', label:'Matrix',  D:r.D_matrix_m2s,  a:'500 µm grain' },
+  ];
+  const nuc = inp.nuclideKey;
+  const T_C = inp.T_C;
+  const isST = T_C > 1500; // safety-test regime
+
+  document.getElementById('diff-nuc-label').textContent = NUC_LABELS[nuc];
+  document.getElementById('diff-temp-label').textContent = `${T_C} °C`;
+
+  // Extra header column when correction is active
+  const corrHeader = corrON
+    ? `<th style="text-align:right;padding:.28rem .6rem;font-family:var(--mono);
+                  font-weight:400;color:var(--warn);font-size:.62rem;letter-spacing:.07em;">
+         F (Collin&nbsp;2016)</th>
+       <th style="text-align:right;padding:.28rem .6rem;font-family:var(--mono);
+                  font-weight:400;color:var(--warn);font-size:.62rem;letter-spacing:.07em;">
+         D_corr [m²/s]</th>`
+    : '';
+
+  document.getElementById('diff-table-head').innerHTML = `
+    <tr>
+      <th style="text-align:left;padding:.28rem .6rem;font-family:var(--mono);font-weight:400;color:#a8c4d8;letter-spacing:.07em;text-transform:uppercase;">Layer</th>
+      <th style="text-align:right;padding:.28rem .6rem;font-family:var(--mono);font-weight:400;color:#a8c4d8;letter-spacing:.07em;text-transform:uppercase;">D₁ [m²/s]</th>
+      <th style="text-align:right;padding:.28rem .6rem;font-family:var(--mono);font-weight:400;color:#a8c4d8;letter-spacing:.07em;text-transform:uppercase;">Q₁ [kJ/mol]</th>
+      <th style="text-align:right;padding:.28rem .6rem;font-family:var(--mono);font-weight:400;color:#a8c4d8;letter-spacing:.07em;text-transform:uppercase;">D_IAEA [m²/s]</th>
+      <th style="text-align:right;padding:.28rem .6rem;font-family:var(--mono);font-weight:400;color:#a8c4d8;letter-spacing:.07em;text-transform:uppercase;">FR_Booth</th>
+      ${corrHeader}
+    </tr>`;
+
+  document.getElementById('diff-tbody').innerHTML = layers.map(l => {
+    const nd = NUCLIDE_DATA.diffusivity[nuc][l.key];
+    // Uncorrected D (for display in IAEA column)
+    const D_iaea = calcDiffusivity(nuc, l.key, T_C);
+    const Dstr = D_iaea === 0
+      ? '<span style="color:#7aabb8">~0 (impermeable)</span>'
+      : `<span style="color:var(--accent3);">${D_iaea.toExponential(2)}</span>`;
+
+    const FR = calcBoothFR(l.D, NUCLIDE_DATA.geometry.t_SiC_m, inp.t_acc_h * 3600);
+    // Note: FR uses l.D which is already the corrected value from the result object
+    const FRstr = l.D === 0
+      ? '<span style="color:#7aabb8">0</span>'
+      : `<span style="color:var(--warn);">${calcBoothFR(l.D, NUCLIDE_DATA.geometry.t_SiC_m, inp.t_acc_h*3600).toExponential(2)}</span>`;
+
+    let corrCols = '';
+    if (corrON) {
+      // Compute F = D_corr / D_iaea for display
+      const D_corr = l.D; // already corrected (from r object)
+      let Fstr, DcorrStr, Fanno = '';
+      if (D_iaea === 0) {
+        Fstr = '<span style="color:#7aabb8">—</span>';
+        DcorrStr = '<span style="color:#7aabb8">—</span>';
+      } else {
+        const F = D_corr / D_iaea;
+        const noSiCST = l.key === 'SiC' && isST;
+        const noPyC   = l.key === 'PyC' || l.key === 'matrix';
+        if (noSiCST) {
+          Fstr    = `<span style="color:#7aabb8">1.0 (no ST data)</span>`;
+          Fanno   = '↑ SiC correction not applied at T>1500°C';
+        } else if (noPyC) {
+          Fstr    = `<span style="color:#7aabb8">1.0 (no data)</span>`;
+        } else {
+          Fstr    = `<span style="color:var(--warn);font-weight:700;">${F.toExponential(2)}</span>`;
+        }
+        DcorrStr = D_corr === D_iaea
+          ? `<span style="color:#7aabb8">${D_corr.toExponential(2)} (=D_IAEA)</span>`
+          : `<span style="color:#ff9955;font-weight:700;">${D_corr.toExponential(2)}</span>`;
+      }
+      corrCols = `
+        <td style="padding:.28rem .6rem;text-align:right;font-family:var(--mono);font-size:.6rem;">
+          ${Fstr}
+          ${Fanno ? `<div style="font-size:.5rem;color:#7aabb8">${Fanno}</div>` : ''}
+        </td>
+        <td style="padding:.28rem .6rem;text-align:right;font-family:var(--mono);font-size:.6rem;">${DcorrStr}</td>`;
+    }
+
+    return `<tr style="border-bottom:1px solid rgba(30,42,58,.45);">
+      <td style="padding:.28rem .6rem;font-family:var(--mono);color:var(--accent3);">${l.label} <span style="color:#7aabb8;font-size:.55rem;">(${l.a})</span></td>
+      <td style="padding:.28rem .6rem;text-align:right;font-family:var(--mono);font-size:.6rem;">${nd.D1 === 0 ? '<span style="color:#7aabb8">0</span>' : nd.D1.toExponential(1)}</td>
+      <td style="padding:.28rem .6rem;text-align:right;font-family:var(--mono);font-size:.6rem;">${nd.Q1 === 0 ? '<span style="color:#7aabb8">0</span>' : (nd.Q1/1000).toFixed(0)}</td>
+      <td style="padding:.28rem .6rem;text-align:right;">${Dstr}</td>
+      <td style="padding:.28rem .6rem;text-align:right;">${FRstr}</td>
+      ${corrCols}
+    </tr>`;
+  }).join('');
+}
+
+// ── Main update function — called on every input event ──
+function update() {
+  const inp = getInputs();
+
+  updateSliderLabels(inp);
+  updateTempWarn(inp.T_C);
+
+  // Show/hide Ag scope warning
+  document.getElementById('ag-warn').style.display =
+    inp.nuclideKey === 'Ag110m' ? 'block' : 'none';
+
+  // Call master source term function
+  // Note: calcSourceTerm uses scenario T_peak; we override with slider T_C
+  // by calling calcDiffusivity directly with slider T_C for the diff table.
+  // For A_tot and release pathway, we use scenarioKey as-is.
+  // To honour the temperature slider fully, we build a custom result:
+  const r_sc = calcSourceTerm(
+    inp.nuclideKey,
+    inp.scenarioKey,
+    inp.P_W,
+    inp.t_irr_h,
+    0,           // t_cool_h = 0 (slider not exposed in this UI)
+    inp.t_acc_h
+  );
+
+  // Override the Booth FRs with slider T_C (not just scenario T_peak)
+  // so the temperature slider has live effect on the charts.
+  const g  = NUCLIDE_DATA.geometry;
+  const nk = inp.nuclideKey;
+  const tc = inp.T_C;
+  const ts = inp.t_acc_h * 3600;
+  const D_ker = calcDiffusivityCorrected(nk, 'kernel', tc, inp.correctionON);
+  const D_pyc = calcDiffusivityCorrected(nk, 'PyC',    tc, inp.correctionON);
+  const D_sic = calcDiffusivityCorrected(nk, 'SiC',    tc, inp.correctionON);
+  const D_mat = calcDiffusivityCorrected(nk, 'matrix', tc, inp.correctionON);
+  const FR_ker = calcBoothFR(D_ker, g.r_kernel_m, ts);
+  const FR_pyc = calcBoothFR(D_pyc, g.t_IPyC_m,   ts);
+  const FR_sic = calcBoothFR(D_sic, g.t_SiC_m,    ts);
+  const FR_mat = calcBoothFR(D_mat, 500e-6,         ts);
+
+  const fa      = NUCLIDE_DATA.fixed_assumptions;
+  const isAcc   = inp.scenarioKey !== 'normal';
+  const f_fail  = isAcc ? fa.f_TRISO_fail_accident : fa.f_TRISO_fail_normal;
+  const FR_int  = FR_ker * FR_pyc * FR_sic;
+  const FR_fail = FR_ker;
+  const FR_part = (1 - f_fail) * FR_int + f_fail * FR_fail;
+  const FR_cool = FR_part * FR_mat;
+  const A_rel   = r_sc.A_tot_Bq * FR_cool;
+  const A_cool  = A_rel / fa.f_ret;
+  const A_po    = A_rel - A_cool;
+  let A_lift = 0, A_rb, mode;
+  if (inp.scenarioKey === 'DLOFC') {
+    A_lift = A_po * fa.f_liftoff_DLOFC;
+    A_rb   = A_cool + A_lift;
+    mode   = r_sc.release_mode;
+  } else if (inp.scenarioKey === 'PLOFC') {
+    A_rb   = A_cool * 0.10;
+    mode   = r_sc.release_mode;
+  } else {
+    A_rb   = A_cool * 0.001;
+    mode   = r_sc.release_mode;
+  }
+
+  // Build merged result object with slider T_C values
+  const r = {
+    ...r_sc,
+    T_peak_C:      tc,
+    D_kernel_m2s:  D_ker, D_PyC_m2s: D_pyc, D_SiC_m2s: D_sic, D_matrix_m2s: D_mat,
+    FR_kernel:     FR_ker, FR_PyC: FR_pyc, FR_SiC: FR_sic, FR_matrix: FR_mat,
+    f_fail,
+    FR_intact:     FR_int, FR_fail: FR_fail, FR_particle: FR_part, FR_to_coolant: FR_cool,
+    A_released_Bq: A_rel, A_coolant_Bq: A_cool, A_plateout_Bq: A_po,
+    A_liftoff_Bq:  A_lift, A_to_RB_Bq: A_rb,
+    release_mode:  mode
+  };
+
+  // ── Update activity cards ──
+  const setCard = (id, uid, val) => {
+    const f = fmtBq(val);
+    const numEl  = document.getElementById(id);
+    const unitEl = document.getElementById(uid);
+    if (numEl)  numEl.textContent  = f.num;
+    if (unitEl) unitEl.textContent = f.unit;
+  };
+  setCard('card-atot',  'card-atot-u',  r.A_tot_Bq);
+  setCard('card-arel',  'card-arel-u',  r.A_released_Bq);
+  setCard('card-acool', 'card-acool-u', r.A_coolant_Bq);
+  setCard('card-arb',   'card-arb-u',   r.A_to_RB_Bq);
+
+  // ── Sub-metric cards ──
+  document.getElementById('fr-particle').innerHTML = fmtSci(r.FR_particle);
+  document.getElementById('fr-coolant').innerHTML  = fmtSci(r.FR_to_coolant);
+  document.getElementById('fr-ffail').innerHTML    = r.f_fail.toExponential(2);
+
+  // ── Charts + table + canvases + building ──
+  renderBars(r);
+  renderPathway(r);
+  renderDiffTable(r, inp);
+  drawTRISO(inp.nuclideKey, inp.T_C);
+  drawFRChart(inp.nuclideKey, inp.T_C, inp.t_acc_h, inp.correctionON);
+  drawPathwayChart(r, inp);
+  renderBuildingRelease(r, inp);
+}
+
+// ── Wire scenario select → auto-update temp slider default ──
+document.getElementById('scenario').addEventListener('change', function() {
+  const sc  = this.value;
+  const def = SCENARIO_DEFAULTS[sc];
+  const sl  = document.getElementById('temp_C');
+  sl.value  = def;
+  update();
+});
+
+// ── Wire all other inputs ──
+['nuclide','temp_C','t_irr_h','t_acc_h','power_MW'].forEach(id => {
+  document.getElementById(id).addEventListener('input', update);
+});
+
+// ════════════════════════════════════════════════════════════════════
+//  TRISO CANVAS — pixel-by-pixel D(T) heatmap
+//
+//  Geometry (pixels, center = 200,200):
+//    Kernel : r ≤  56 px   →  nuclide key "kernel"
+//    Buffer :  56 < r ≤  84 px   →  not modelled (pure carbon, no FP diffusion)
+//    IPyC   :  84 < r ≤ 108 px   →  "PyC"
+//    SiC    : 108 < r ≤ 128 px   →  "SiC"
+//    OPyC   : 128 < r ≤ 148 px   →  "PyC"  (same Arrhenius as IPyC)
+//    outside ≥ 148 px             →  void/graphite matrix
+//
+//  Color scale (log10 of D, linear interpolation between 3 stops):
+//    D ≤ 1e-25 → blue   RGB(21,101,192)     [effectively zero / retained]
+//    D = 1e-15 → yellow RGB(255,238,88)     [mid-range]
+//    D ≥ 1e-8  → red    RGB(183,28,28)      [mobile / high release]
+//
+//  CRITICAL: ctx.putImageData(imgData, 0, 0)
+//    Both x=0 and y=0 arguments are MANDATORY.
+//    Omitting y=0 causes silent failure in all major browsers.
+// ════════════════════════════════════════════════════════════════════
+function drawTRISO(nuclideKey, T_C) {
+  const canvas = document.getElementById('triso_canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;   // 400
+  const H = canvas.height;  // 400
+  const CX = 200, CY = 200; // center
+
+  // ── Layer boundaries in pixels ──
+  const LAYERS = [
+    { rInner:   0, rOuter:  56, key: 'kernel', label: 'Kernel' },
+    { rInner:  56, rOuter:  84, key: null,      label: 'Buffer' }, // porous C — no D model
+    { rInner:  84, rOuter: 108, key: 'PyC',     label: 'IPyC'  },
+    { rInner: 108, rOuter: 128, key: 'SiC',     label: 'SiC'   },
+    { rInner: 128, rOuter: 148, key: 'PyC',     label: 'OPyC'  }, // same coefficients as IPyC
+  ];
+  const R_MAX = 148; // outer edge of OPyC
+
+  // ── Pre-compute D for each layer at T_C ──
+  // Buffer layer has no FP diffusion model — assign D=0 (retained, blue).
+  // Matrix outside OPyC: use 'matrix' key for colour beyond R_MAX.
+  const layerD = LAYERS.map(l =>
+    l.key ? calcDiffusivity(nuclideKey, l.key, T_C) : 0
+  );
+  const D_matrix = calcDiffusivity(nuclideKey, 'matrix', T_C);
+
+  // ── Color interpolation helpers ──
+  // Three stops on log10(D) axis:
+  //   stop0: log=-25  →  blue   (21,101,192)
+  //   stop1: log=-15  →  yellow (255,238,88)
+  //   stop2: log= -8  →  red    (183,28,28)
+  const STOPS = [
+    { log: -25, r:  21, g: 101, b: 192 },
+    { log: -15, r: 255, g: 238, b:  88 },
+    { log:  -8, r: 183, g:  28, b:  28 },
+  ];
+
+  function dToRGB(D) {
+    // D=0 (impermeable: Kr SiC, buffer) → full blue
+    const logD = D <= 0 ? -25 : Math.max(-25, Math.min(-8, Math.log10(D)));
+    // Find which segment we are in
+    let s0, s1;
+    if (logD <= STOPS[1].log) { s0 = STOPS[0]; s1 = STOPS[1]; }
+    else                       { s0 = STOPS[1]; s1 = STOPS[2]; }
+    const t = (logD - s0.log) / (s1.log - s0.log); // 0..1
+    return [
+      Math.round(s0.r + t * (s1.r - s0.r)),
+      Math.round(s0.g + t * (s1.g - s0.g)),
+      Math.round(s0.b + t * (s1.b - s0.b)),
+    ];
+  }
+
+  // ── Pixel-by-pixel fill ──
+  const imgData = ctx.createImageData(W, H);
+  const data    = imgData.data; // Uint8ClampedArray, 4 bytes per pixel (RGBA)
+
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const dx = px - CX;
+      const dy = py - CY;
+      const r  = Math.sqrt(dx * dx + dy * dy);
+
+      let rgb;
+      if (r > R_MAX) {
+        // Outside particle — graphite matrix region, dimmed
+        const Dm = D_matrix;
+        const [rm, gm, bm] = dToRGB(Dm);
+        // Darken matrix to visually separate from particle
+        rgb = [Math.round(rm * 0.35), Math.round(gm * 0.35), Math.round(bm * 0.35)];
+      } else {
+        // Inside particle — find which layer
+        let D = 0;
+        for (let i = LAYERS.length - 1; i >= 0; i--) {
+          if (r <= LAYERS[i].rOuter) {
+            D = layerD[i];
+          }
+        }
+        rgb = dToRGB(D);
+      }
+
+      const idx = (py * W + px) * 4;
+      data[idx    ] = rgb[0]; // R
+      data[idx + 1] = rgb[1]; // G
+      data[idx + 2] = rgb[2]; // B
+      data[idx + 3] = 255;    // A (fully opaque)
+    }
+  }
+
+  // CRITICAL: ctx.putImageData REQUIRES both x=0 and y=0.
+  // Omitting y=0 causes silent failure (renders nothing) in all browsers.
+  ctx.putImageData(imgData, 0, 0);
+
+  // ── Layer boundary rings ──
+  ctx.lineWidth   = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  LAYERS.forEach(l => {
+    ctx.beginPath();
+    ctx.arc(CX, CY, l.rOuter, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  // Outer boundary slightly bolder
+  ctx.lineWidth   = 1.5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.beginPath();
+  ctx.arc(CX, CY, R_MAX, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // ── Layer text labels ──
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  // Label positions: midpoint radius of each ring
+  const labelConfig = [
+    { label: 'Kernel', r:  28 },
+    { label: 'Buffer', r:  70 },
+    { label: 'IPyC',   r:  96 },
+    { label: 'SiC',    r: 118 },
+    { label: 'OPyC',   r: 138 },
+  ];
+  labelConfig.forEach(lc => {
+    // Shadow for readability over any hue
+    ctx.font         = lc.r < 40 ? 'bold 9px Share Tech Mono,monospace'
+                                  : 'bold 10px Share Tech Mono,monospace';
+    ctx.shadowColor  = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur   = 4;
+    ctx.fillStyle    = '#ffffff';
+    // Place label at right-of-center (3 o'clock position) for narrower rings
+    const angle = lc.r < 84 ? 0 : -Math.PI * 0.18; // slight tilt for narrow rings
+    const lx = CX + Math.cos(angle) * lc.r;
+    const ly = CY + Math.sin(angle) * lc.r;
+    ctx.fillText(lc.label, lx, ly);
+  });
+  ctx.shadowBlur = 0;
+
+  // ── D value annotations (below label in larger layers) ──
+  ctx.font = '8px Share Tech Mono,monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  const annotConfig = [
+    { layerIdx: 0, label: 'Kernel', r:  28, D: layerD[0] },
+    { layerIdx: 2, label: 'IPyC',   r:  96, D: layerD[2] },
+    { layerIdx: 3, label: 'SiC',    r: 118, D: layerD[3] },
+    { layerIdx: 4, label: 'OPyC',   r: 138, D: layerD[4] },
+  ];
+  annotConfig.forEach(ac => {
+    const Dstr = ac.D === 0 ? '~0 m²/s' : ac.D.toExponential(1) + ' m²/s';
+    const angle = ac.r < 84 ? 0 : -Math.PI * 0.18;
+    const lx = CX + Math.cos(angle) * ac.r;
+    const ly = CY + Math.sin(angle) * ac.r + 11; // below label
+    ctx.fillText(Dstr, lx, ly);
+  });
+
+  // ── Color legend — vertical gradient bar, right side ──
+  const LX  = 355; // left edge of legend bar
+  const LY0 =  30; // top
+  const LY1 = 250; // bottom
+  const LW  =  18; // bar width
+  const LH  = LY1 - LY0;
+
+  // Build gradient from log scale stops
+  const lgrd = ctx.createLinearGradient(0, LY0, 0, LY1);
+  // Top = high D (red), bottom = low D (blue)
+  lgrd.addColorStop(0,   `rgb(${STOPS[2].r},${STOPS[2].g},${STOPS[2].b})`); // red   D=1e-8
+  lgrd.addColorStop(0.5, `rgb(${STOPS[1].r},${STOPS[1].g},${STOPS[1].b})`); // yellow D=1e-15
+  lgrd.addColorStop(1,   `rgb(${STOPS[0].r},${STOPS[0].g},${STOPS[0].b})`); // blue  D=1e-25
+  ctx.fillStyle = lgrd;
+  ctx.fillRect(LX, LY0, LW, LH);
+
+  // Legend border
+  ctx.lineWidth   = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.strokeRect(LX, LY0, LW, LH);
+
+  // Legend labels
+  ctx.textAlign    = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font         = 'bold 8px Share Tech Mono,monospace';
+  ctx.shadowColor  = 'rgba(0,0,0,0.9)';
+  ctx.shadowBlur   = 3;
+
+  // Tick marks and labels at 3 stops
+  const legendTicks = [
+    { frac: 0,   text: '≥10⁻⁸', sub: 'High D' },
+    { frac: 0.5, text: '10⁻¹⁵', sub: 'Mid' },
+    { frac: 1,   text: '≤10⁻²⁵', sub: 'Low D' },
+  ];
+  legendTicks.forEach(tk => {
+    const ty = LY0 + tk.frac * LH;
+    // Tick line
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth   = 1;
+    ctx.beginPath(); ctx.moveTo(LX + LW, ty); ctx.lineTo(LX + LW + 4, ty); ctx.stroke();
+    // Text
+    ctx.fillStyle = '#fff';
+    ctx.fillText(tk.text, LX + LW + 6, ty);
+  });
+
+  // Top / bottom semantic labels
+  ctx.font      = '8px Share Tech Mono,monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.textAlign = 'center';
+  ctx.fillText('High D', LX + LW / 2, LY0 - 10);
+  ctx.fillText('(mobile)', LX + LW / 2, LY0 - 1);
+  ctx.fillText('Low D',    LX + LW / 2, LY1 + 9);
+  ctx.fillText('(retained)', LX + LW / 2, LY1 + 18);
+
+  ctx.shadowBlur = 0;
+
+  // ── Title annotation ──
+  ctx.font         = '9px Share Tech Mono,monospace';
+  ctx.fillStyle    = 'rgba(255,255,255,0.4)';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'bottom';
+  const nucLabel = { Cs137:'Cs-137', Sr90:'Sr-90', Ag110m:'Ag-110m', Kr85:'Kr-85' }[nuclideKey];
+  ctx.fillText(`${nucLabel}  ·  T=${T_C} °C  ·  D(T) [m²/s]`, CX, H - 6);
+}
+
+// ════════════════════════════════════════════════════════════════════
+//  BUILDING RELEASE UI RENDERER
+//  Calls calcBuildingRelease() and populates the three cards
+//  plus the parameter summary and optional liftoff note.
+// ════════════════════════════════════════════════════════════════════
+function renderBuildingRelease(r, inp) {
+  // Call the canonical function from physics block
+  const br = calcBuildingRelease(r.A_to_RB_Bq, inp.nuclideKey, inp.t_acc_h);
+
+  // ── Update three activity cards ──
+  const setCard = (id, uid, val) => {
+    const f = fmtBq(val);
+    document.getElementById(id).innerHTML   = f.num;
+    document.getElementById(uid).textContent = f.unit;
+  };
+  setCard('card-aair', 'card-aair-u', br.A_airborne_t_Bq);
+  setCard('card-adep', 'card-adep-u', br.A_deposited_Bq);
+  setCard('card-aenv', 'card-aenv-u', br.A_env_Bq);
+
+  // ── Model parameters summary ──
+  const isKr    = inp.nuclideKey === 'Kr85';
+  const nucLbl  = NUC_LABELS[inp.nuclideKey];
+  const lam_h   = br.decay_const_per_h;
+  const v_d     = br.deposition_const_per_h;
+  const k_tot   = br.total_removal_rate_per_h;
+  const eta_pct = (br.filter_efficiency * 100).toFixed(1);
+  const t_half_eff = (k_tot > 0) ? (Math.LN2 / k_tot).toFixed(1) : '∞';
+
+  // Reduction factor over t_acc_h
+  const reduction = br.A_to_RB_Bq > 0
+    ? (br.A_airborne_t_Bq / br.A_to_RB_Bq).toExponential(2)
+    : '0';
+
+  const paramsEl = document.getElementById('rb-params');
+  paramsEl.innerHTML = [
+    `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4rem .6rem;">`,
+    `<span><span style="color:var(--text);">Nuclide:</span> ${nucLbl}</span>`,
+    `<span><span style="color:var(--text);">v<sub>d</sub> (deposition):</span> <span style="color:var(--warn);">${v_d} h⁻¹${isKr ? ' (noble gas → 0)' : ' (aerosol)'}</span></span>`,
+    `<span><span style="color:var(--text);">λ (decay):</span> <span style="color:var(--accent3);">${lam_h.toExponential(2)} h⁻¹</span></span>`,
+    `<span><span style="color:var(--text);">Total removal rate:</span> <span style="color:var(--accent);">${k_tot.toExponential(2)} h⁻¹</span></span>`,
+    `<span><span style="color:var(--text);">Effective T½:</span> <span style="color:var(--accent);">${t_half_eff} h</span></span>`,
+    `<span><span style="color:var(--text);">Filter η:</span> <span style="color:var(--warn);">${eta_pct}%${isKr ? ' (Kr passes HEPA)' : ' HEPA'}</span></span>`,
+    `<span><span style="color:var(--text);">Airborne fraction at t=${inp.t_acc_h}h:</span> <span style="color:var(--accent2);">${reduction}</span></span>`,
+    `</div>`,
+    `<div style="margin-top:.4rem;color:#7aabb8;font-size:.56rem;">`,
+    `A<sub>air</sub>(t) = A<sub>RB</sub> · exp(−(v<sub>d</sub>+λ)·t) &nbsp;·&nbsp; `,
+    `A<sub>env</sub> = A<sub>air</sub> · (1−η) &nbsp;·&nbsp; `,
+    `Source: TECDOC-978 §6.3.1.2 Eq.6-32, §6.3.1.3`,
+    `</div>`,
+  ].join('');
+
+  // ── DLOFC liftoff note ──
+  const liftEl = document.getElementById('rb-liftoff-note');
+  if (inp.scenarioKey === 'DLOFC' && r.A_liftoff_Bq > 0) {
+    const bqLift   = fmtBq(r.A_liftoff_Bq);
+    const bqCool   = fmtBq(r.A_coolant_Bq);
+    const liftFrac = r.A_to_RB_Bq > 0
+      ? (r.A_liftoff_Bq / r.A_to_RB_Bq * 100).toFixed(1)
+      : '0';
+    liftEl.style.display = 'block';
+    liftEl.innerHTML = [
+      `<strong style="letter-spacing:.05em;">⚠ DLOFC — two-source building entry</strong><br>`,
+      `Circulating coolant: <strong>${fmtBq(r.A_coolant_Bq).num} ${fmtBq(r.A_coolant_Bq).unit}</strong> &nbsp;+&nbsp; `,
+      `Plate-out liftoff (f<sub>lift</sub>=10%): <strong>${bqLift.num} ${bqLift.unit}</strong><br>`,
+      `Liftoff fraction of total RB entry: <strong>${liftFrac}%</strong> &nbsp;·&nbsp; `,
+      `Source: Hanson 1991 OSTI/5875738 (conservative). `,
+      `Plate-out resuspension driven by depressurization-induced gas flow.`,
+    ].join('');
+  } else {
+    liftEl.style.display = 'none';
+    liftEl.innerHTML = '';
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════
+//  CHART 1 — FR_SiC vs Temperature  (동적 Y축 범위)
+// ════════════════════════════════════════════════════════════════════
+
+// ── 유니코드 위첨자 변환 (함수 선언식 — 호이스팅 보장) ──
+function toSup(n) {
+  const map = {'0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵',
+               '6':'⁶','7':'⁷','8':'⁸','9':'⁹','-':'⁻'};
+  return String(n).split('').map(c => map[c] || c).join('');
+}
+
+function drawFRChart(nuclideKey, T_C_current, t_acc_h, correctionON) {
+  const canvas = document.getElementById('fr_chart');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // CSS width:100% 처리 시 실제 픽셀과 CSS 픽셀 불일치 방지
+  const DPR = window.devicePixelRatio || 1;
+
+  const ML = 72, MR = 24, MT = 24, MB = 48;
+  const PW = W - ML - MR;
+  const PH = H - MT - MB;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#06090f';
+  ctx.fillRect(0, 0, W, H);
+
+  const T_MIN = 700, T_MAX = 1800;
+  const N_PTS  = 80;
+  const T_STEP = (T_MAX - T_MIN) / (N_PTS - 1);
+  const t_s    = t_acc_h * 3600;
+  const t_SiC  = NUCLIDE_DATA.geometry.t_SiC_m;
+
+  // ── 1단계: 전체 FR 값 수집으로 Y축 범위 결정 ──
+  const allLogFR = [];
+  for (let i = 0; i < N_PTS; i++) {
+    const T  = T_MIN + i * T_STEP;
+    const D  = calcDiffusivity(nuclideKey, 'SiC', T);
+    const fr = calcBoothFR(D, t_SiC, t_s);
+    if (fr > 1e-30) allLogFR.push(Math.log10(fr));
+    if (correctionON && nuclideKey === 'Cs137') {
+      const Dc  = calcDiffusivityCorrected('Cs137', 'SiC', T, true);
+      const frc = calcBoothFR(Dc, t_SiC, t_s);
+      if (frc > 1e-30) allLogFR.push(Math.log10(frc));
+    }
+  }
+
+  // ── 2단계: Y축 범위 — 값이 없으면(Kr85 등) 고정 범위 사용 ──
+  let LOG_MIN, LOG_MAX;
+  if (allLogFR.length === 0) {
+    // Kr-85 intact SiC: D=0 → FR=0 전체. 물리적으로 의미있는 고정 범위 표시
+    LOG_MIN = -6; LOG_MAX = 0;
+  } else {
+    const rawMin = Math.min(...allLogFR);
+    const rawMax = Math.max(...allLogFR);
+    // 정수 decade로 내림/올림 후 여백 1 decade
+    LOG_MIN = Math.max(-20, Math.floor(rawMin) - 1);
+    LOG_MAX = Math.min(  0, Math.ceil(rawMax)  + 1);
+    // 최소 4 decade span 보장
+    if (LOG_MAX - LOG_MIN < 4) {
+      const ctr = Math.round((LOG_MAX + LOG_MIN) / 2);
+      LOG_MIN = ctr - 2;
+      LOG_MAX = ctr + 2;
+      LOG_MIN = Math.max(-20, LOG_MIN);
+      LOG_MAX = Math.min(  0, LOG_MAX);
+    }
+  }
+  const N_DEC = LOG_MAX - LOG_MIN;
+
+  // ── 좌표 변환 ──
+  function xOf(T)  { return ML + (T - T_MIN) / (T_MAX - T_MIN) * PW; }
+  function yOf(fr) {
+    if (!fr || fr <= 0) return MT + PH + 4; // 플롯 아래로
+    const lg = Math.max(LOG_MIN, Math.min(LOG_MAX, Math.log10(fr)));
+    return MT + PH - (lg - LOG_MIN) / N_DEC * PH;
+  }
+
+  // ── 격자선 ──
+  ctx.lineWidth = 0.5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+  for (let T = T_MIN; T <= T_MAX; T += 200) {
+    const x = xOf(T);
+    ctx.beginPath(); ctx.moveTo(x, MT); ctx.lineTo(x, MT + PH); ctx.stroke();
+  }
+  for (let d = LOG_MIN; d <= LOG_MAX; d++) {
+    const y = yOf(Math.pow(10, d));
+    ctx.beginPath(); ctx.moveTo(ML, y); ctx.lineTo(ML + PW, y); ctx.stroke();
+  }
+
+  // ── 축 테두리 ──
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+  ctx.strokeRect(ML, MT, PW, PH);
+
+  // ── X축 눈금 레이블 ──
+  ctx.fillStyle    = '#ddeeff';
+  ctx.font         = 'bold 11px Share Tech Mono,monospace';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'top';
+  for (let T = T_MIN; T <= T_MAX; T += 200) {
+    ctx.fillText(`${T}`, xOf(T), MT + PH + 7);
+  }
+  ctx.fillStyle = '#a8c8dc';
+  ctx.font      = 'bold 10px Share Tech Mono,monospace';
+  ctx.fillText('Temperature (°C)', ML + PW / 2, MT + PH + 24);
+
+  // ── Y축 눈금 레이블 ──
+  ctx.textAlign    = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.font         = 'bold 11px Share Tech Mono,monospace';
+  for (let d = LOG_MIN; d <= LOG_MAX; d++) {
+    const y   = yOf(Math.pow(10, d));
+    const lbl = d === 0 ? '1' : '10' + toSup(d);
+    ctx.fillStyle    = '#e8f4ff';
+    ctx.shadowColor  = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur   = 3;
+    ctx.fillText(lbl, ML - 7, y);
+    ctx.shadowBlur   = 0;
+    ctx.strokeStyle  = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth    = 1;
+    ctx.beginPath(); ctx.moveTo(ML - 5, y); ctx.lineTo(ML, y); ctx.stroke();
+  }
+
+  // ── Y축 제목 ──
+  ctx.save();
+  ctx.translate(12, MT + PH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font         = 'bold 11px Share Tech Mono,monospace';
+  ctx.fillStyle    = '#b8d8ee';
+  ctx.shadowColor  = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur   = 3;
+  ctx.fillText('FR_SiC', 0, 0);
+  ctx.shadowBlur   = 0;
+  ctx.restore();
+
+  // ── 동적 범위 표시 (우상단) — 밝은 색 + 반투명 배경 ──
+  const rangeText = `Y: 10${toSup(LOG_MIN)} – 10${toSup(LOG_MAX)} (auto)`;
+  ctx.font         = 'bold 9px Share Tech Mono,monospace';
+  ctx.textAlign    = 'right';
+  ctx.textBaseline = 'top';
+  const rtW = ctx.measureText(rangeText).width + 8;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(ML + PW - rtW, MT + 1, rtW, 14);
+  ctx.fillStyle    = '#c8e8f8';
+  ctx.fillText(rangeText, ML + PW - 2, MT + 3);
+
+  // ── Kr-85 FR=0 안내 텍스트 ──
+  if (allLogFR.length === 0) {
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font         = 'bold 13px Share Tech Mono,monospace';
+    ctx.fillStyle    = '#80c8ff';
+    ctx.shadowColor  = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 4;
+    ctx.fillText('FR_SiC = 0 (intact SiC impermeable to Kr-85)', ML + PW / 2, MT + PH / 2 - 10);
+    ctx.font      = '10px Share Tech Mono,monospace';
+    ctx.fillStyle = '#a0c8e0';
+    ctx.fillText('D_SiC = 0 exactly  ·  no release through intact coating', ML + PW / 2, MT + PH / 2 + 10);
+    ctx.shadowBlur = 0;
+  }
+
+  // ── 시나리오 피크 수직 점선 — 레이블에 검정 그림자 추가 ──
+  const PEAKS = [
+    { T: 1250, color: '#80bbff', label: 'Normal 1250°C' },
+    { T: 1400, color: '#ffd740', label: 'PLOFC 1400°C'  },
+    { T: 1600, color: '#ff7088', label: 'DLOFC 1600°C'  },
+  ];
+  PEAKS.forEach(pl => {
+    const x = xOf(pl.T);
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth   = 1.5;
+    ctx.strokeStyle = pl.color;
+    ctx.beginPath(); ctx.moveTo(x, MT); ctx.lineTo(x, MT + PH); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.save();
+    ctx.translate(x + 4, MT + 10);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign    = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font         = 'bold 9px Share Tech Mono,monospace';
+    ctx.shadowColor  = 'rgba(0,0,0,1)';
+    ctx.shadowBlur   = 5;
+    ctx.fillStyle    = pl.color;
+    ctx.fillText(pl.label, 0, 0);
+    ctx.shadowBlur   = 0;
+    ctx.restore();
+  });
+
+  // ── 주 곡선 (IAEA, 밝은 cyan) ──
+  if (allLogFR.length > 0) {
+    ctx.beginPath();
+    ctx.strokeStyle = '#00e5ff';
+    ctx.lineWidth   = 2.5;
+    ctx.setLineDash([]);
+    let started = false;
+    for (let i = 0; i < N_PTS; i++) {
+      const T  = T_MIN + i * T_STEP;
+      const D  = calcDiffusivity(nuclideKey, 'SiC', T);
+      const fr = calcBoothFR(D, t_SiC, t_s);
+      const x  = xOf(T);
+      const y  = yOf(fr);
+      if (y > MT + PH + 2) { started = false; continue; } // 범위 밖 → 끊기
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // ── 보정 곡선 (AGR-1, 민트 점선) ──
+  if (correctionON && nuclideKey === 'Cs137') {
+    ctx.beginPath();
+    ctx.strokeStyle = '#69ffb8';
+    ctx.lineWidth   = 2;
+    ctx.setLineDash([7, 4]);
+    let sc = false;
+    for (let i = 0; i < N_PTS; i++) {
+      const T  = T_MIN + i * T_STEP;
+      const D  = calcDiffusivityCorrected('Cs137', 'SiC', T, true);
+      const fr = calcBoothFR(D, t_SiC, t_s);
+      const x  = xOf(T);
+      const y  = yOf(fr);
+      if (y > MT + PH + 2) { sc = false; continue; }
+      if (!sc) { ctx.moveTo(x, y); sc = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 1500°C 경계
+    const xBnd = xOf(1500);
+    ctx.setLineDash([3, 5]);
+    ctx.lineWidth   = 1;
+    ctx.strokeStyle = 'rgba(105,255,184,0.35)';
+    ctx.beginPath(); ctx.moveTo(xBnd, MT); ctx.lineTo(xBnd, MT + PH); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.save();
+    ctx.translate(xBnd - 3, MT + 6);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = '8px Share Tech Mono,monospace';
+    ctx.fillStyle = 'rgba(105,255,184,0.6)';
+    ctx.fillText('SiC corr. limit 1500°C', 0, 0);
+    ctx.restore();
+  }
+
+  // ── 현재 T 마커 ──
+  const D_cur  = calcDiffusivity(nuclideKey, 'SiC', T_C_current);
+  const fr_cur = calcBoothFR(D_cur, t_SiC, t_s);
+  const x_cur  = xOf(T_C_current);
+  const y_cur  = yOf(fr_cur);
+  if (y_cur <= MT + PH + 2) {
+    ctx.beginPath(); ctx.arc(x_cur, y_cur, 7, 0, Math.PI * 2);
+    ctx.fillStyle   = '#00e5ff';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth   = 2;
+    ctx.stroke();
+    ctx.font         = 'bold 10px Share Tech Mono,monospace';
+    ctx.textAlign    = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle    = '#ffffff';
+    const lbl_y = Math.max(MT + 10, Math.min(MT + PH - 10, y_cur));
+    ctx.fillText(fr_cur === 0 ? 'FR=0' : `FR=${fr_cur.toExponential(2)}`, x_cur + 10, lbl_y);
+  } else {
+    // FR이 Y범위 아래 — 축 하단에 마커 표시
+    ctx.beginPath(); ctx.arc(x_cur, MT + PH, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#00e5ff88';
+    ctx.fill();
+    ctx.font = '8px Share Tech Mono,monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillStyle = '#00e5ffaa';
+    ctx.fillText(fr_cur > 0 ? `FR=${fr_cur.toExponential(1)}` : 'FR=0', x_cur, MT + PH + 2);
+  }
+
+  // 보정 마커
+  if (correctionON && nuclideKey === 'Cs137') {
+    const Dc   = calcDiffusivityCorrected('Cs137', 'SiC', T_C_current, true);
+    const frc  = calcBoothFR(Dc, t_SiC, t_s);
+    const y_c  = yOf(frc);
+    if (y_c <= MT + PH + 2) {
+      ctx.beginPath(); ctx.arc(x_cur, y_c, 5, 0, Math.PI * 2);
+      ctx.fillStyle   = '#69ffb8';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth   = 1.2;
+      ctx.stroke();
+      ctx.font = 'bold 8px Share Tech Mono,monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#69ffb8';
+      const lbl_y = Math.max(MT + 10, Math.min(MT + PH - 10, y_c - 14));
+      ctx.fillText(`corr=${frc.toExponential(2)}`, x_cur + 10, lbl_y);
+    }
+  }
+
+  // ── 범례 — 밝은 색, 검정 그림자 ──
+  const legendItems = [
+    { color: '#00e5ff', dash: false, label: 'FR_SiC (IAEA)' },
+    ...(correctionON && nuclideKey === 'Cs137'
+        ? [{ color: '#69ffb8', dash: true, label: 'AGR-1 corrected' }]
+        : []),
+    { color: '#80bbff', dash: true, label: '1250°C Normal' },
+    { color: '#ffd740', dash: true, label: '1400°C PLOFC' },
+    { color: '#ff7088', dash: true, label: '1600°C DLOFC' },
+  ];
+  let legend_y = MT + 6;
+  legendItems.forEach(li => {
+    const lx = ML + 12;
+    ctx.setLineDash(li.dash ? [5, 3] : []);
+    ctx.strokeStyle = li.color;
+    ctx.lineWidth   = li.dash ? 1.5 : 2.5;
+    ctx.beginPath(); ctx.moveTo(lx, legend_y + 5); ctx.lineTo(lx + 22, legend_y + 5); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font         = 'bold 9px Share Tech Mono,monospace';
+    ctx.textAlign    = 'left';
+    ctx.textBaseline = 'top';
+    ctx.shadowColor  = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur   = 4;
+    ctx.fillStyle    = li.color;
+    ctx.fillText(li.label, lx + 26, legend_y);
+    ctx.shadowBlur   = 0;
+    legend_y += 15;
+  });
+}
+// ════════════════════════════════════════════════════════════════════
+//  CHART 2 — Activity Pathway Stacked Bar Chart
+//
+//  Shows how the total core inventory distributes across five
+//  segments, log-scaled, so the tiny "to building" fraction is
+//  visible alongside the dominant "retained in fuel" fraction.
+//
+//  Segments (left to right, log width):
+//    1. Retained in fuel  = A_tot − A_released   (dark blue)
+//    2. Plate-out         = A_plateout            (teal)
+//    3. In coolant        = A_coolant             (amber)
+//    4. Liftoff to RB     = A_liftoff             (orange)  [DLOFC only]
+//    5. To building       = A_to_RB               (red)
+//
+//  Width of each segment: log10(A / A_tot) mapped proportionally
+//  so the full bar represents log10(A_tot / A_ref) where A_ref = 1 Bq.
+// ════════════════════════════════════════════════════════════════════
+function drawPathwayChart(r, inp) {
+  const canvas = document.getElementById('pathway_chart');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W   = canvas.width;   // 560
+  const H   = canvas.height;  // 200
+
+  const ML = 10, MR = 10, MT = 38, MB = 50;
+  const PW = W - ML - MR;
+  const PH = H - MT - MB;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0a0e18';
+  ctx.fillRect(0, 0, W, H);
+
+  const A_tot = r.A_tot_Bq;
+  if (!A_tot || A_tot <= 0) return;
+
+  // ── Segments ──
+  const A_retained = Math.max(1, A_tot - r.A_released_Bq);
+  const A_plateout = Math.max(1, r.A_plateout_Bq);
+  const A_coolant  = Math.max(1, r.A_coolant_Bq);
+  const A_liftoff  = Math.max(1, r.A_liftoff_Bq);
+  const A_to_rb    = Math.max(1, r.A_to_RB_Bq);
+
+  const SEGS = [
+    { val: A_retained, color: '#1a4a7a', label: 'Retained\nin fuel'   },
+    { val: A_plateout, color: '#2fc9a0', label: 'Plate-out\non surfaces'},
+    { val: A_coolant,  color: '#ffb347', label: 'In circul.\ncoolant'  },
+    { val: A_liftoff,  color: '#ff8c42', label: 'Liftoff\nto RB'      },
+    { val: A_to_rb,    color: '#ff4455', label: 'To reactor\nbuilding' },
+  ];
+
+  // ── Log-scale widths ──
+  // Each segment width ∝ log10(val) relative to total log10(A_tot)
+  // Total bar width = PW. We normalise so sum of log widths = PW.
+  const LOG_MIN_A = 0; // 1 Bq floor
+  const logVals   = SEGS.map(s => Math.max(0.01, Math.log10(s.val) - LOG_MIN_A));
+  const logTotal  = Math.log10(A_tot) - LOG_MIN_A;
+  const totalLogW = logVals.reduce((a, b) => a + b, 0);
+
+  // Draw segments
+  let curX = ML;
+  const segRects = [];
+  SEGS.forEach((seg, i) => {
+    const segW = Math.max(2, (logVals[i] / totalLogW) * PW);
+    segRects.push({ x: curX, w: segW });
+
+    // Filled rect
+    ctx.fillStyle = seg.color;
+    ctx.fillRect(curX, MT, segW, PH);
+
+    // Subtle inner border
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth   = 1;
+    ctx.strokeRect(curX + 0.5, MT + 0.5, segW - 1, PH - 1);
+
+    curX += segW;
+  });
+
+  // ── Segment labels (above bar) — 흰색 + 검정 그림자 ──
+  ctx.textBaseline = 'bottom';
+  ctx.font         = 'bold 9px Share Tech Mono,monospace';
+  SEGS.forEach((seg, i) => {
+    const rect = segRects[i];
+    if (rect.w < 20) return; // 너무 좁으면 생략
+    const cx   = rect.x + rect.w / 2;
+    ctx.textAlign    = 'center';
+    ctx.shadowColor  = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur   = 4;
+    const bq = fmtBq(seg.val);
+    ctx.fillStyle    = '#ffffff';
+    ctx.fillText(`${bq.num} ${bq.unit}`, cx, MT - 2);
+    ctx.shadowBlur   = 0;
+  });
+
+  // ── Segment labels (below bar) — 밝은 흰색 ──
+  ctx.textBaseline = 'top';
+  ctx.font         = 'bold 9px Share Tech Mono,monospace';
+  SEGS.forEach((seg, i) => {
+    const rect = segRects[i];
+    if (rect.w < 20) return;
+    const cx   = rect.x + rect.w / 2;
+    ctx.textAlign    = 'center';
+    ctx.shadowColor  = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur   = 3;
+    ctx.fillStyle    = '#d8eeff';
+    const lines = seg.label.split('\n');
+    lines.forEach((line, li) => {
+      ctx.fillText(line, cx, MT + PH + 5 + li * 12);
+    });
+    ctx.shadowBlur = 0;
+  });
+
+  // ── Fraction labels inside bar ──
+  ctx.textBaseline = 'middle';
+  ctx.font         = 'bold 10px Share Tech Mono,monospace';
+  SEGS.forEach((seg, i) => {
+    const rect  = segRects[i];
+    if (rect.w < 35) return;
+    const frac  = seg.val / A_tot;
+    const label = frac >= 0.01 ? `${(frac * 100).toFixed(1)}%`
+                               : frac.toExponential(1).replace('e','×10^');
+    ctx.textAlign    = 'center';
+    ctx.fillStyle    = '#ffffff';
+    ctx.shadowColor  = 'rgba(0,0,0,0.85)';
+    ctx.shadowBlur   = 4;
+    ctx.fillText(label, rect.x + rect.w / 2, MT + PH / 2);
+    ctx.shadowBlur   = 0;
+  });
+
+  // ── Log-scale axis ticks ──
+  const RULER_Y = MT + PH + 36;
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth   = 0.5;
+  const maxExp = Math.ceil(Math.log10(A_tot));
+  for (let e = 0; e <= maxExp; e++) {
+    const x = ML + (e / logTotal) * PW;
+    if (x > ML + PW) break;
+    ctx.beginPath(); ctx.moveTo(x, RULER_Y - 3); ctx.lineTo(x, RULER_Y + 3); ctx.stroke();
+  }
+
+  // ── Title — 밝고 명확하게 ──
+  const nucLabel  = { Cs137:'Cs-137', Sr90:'Sr-90', Ag110m:'Ag-110m', Kr85:'Kr-85' }[inp.nuclideKey];
+  const scLabel   = { normal:'Normal', PLOFC:'PLOFC', DLOFC:'DLOFC' }[inp.scenarioKey];
+  ctx.font         = 'bold 10px Share Tech Mono,monospace';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor  = 'rgba(0,0,0,0.9)';
+  ctx.shadowBlur   = 4;
+  ctx.fillStyle    = '#c8e4f8';
+  ctx.fillText(
+    `Activity pathway — ${nucLabel} · ${scLabel} · t_acc=${inp.t_acc_h}h · bar width ∝ log₁₀(Bq)`,
+    ML + PW / 2, 4
+  );
+  ctx.shadowBlur   = 0;
+
+  // ── Outer border ──
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth   = 1;
+  ctx.strokeRect(ML, MT, PW, PH);
+}
+
+// ── AGR-1 correction toggle button wiring ──
+(function wireCorrectionToggle() {
+  const btn   = document.getElementById('btn-correction');
+  const note  = document.getElementById('corr-scope-note');
+
+  function updateBtnStyle() {
+    if (applyCsCorrection) {
+      btn.style.background  = 'rgba(0,212,255,.15)';
+      btn.style.borderColor = 'var(--accent)';
+      btn.style.color       = 'var(--accent)';
+      btn.textContent       = 'ON';
+      btn.setAttribute('aria-pressed', 'true');
+      note.style.display    = 'block';
+    } else {
+      btn.style.background  = 'transparent';
+      btn.style.borderColor = 'var(--dim)';
+      btn.style.color       = 'var(--dim)';
+      btn.textContent       = 'OFF';
+      btn.setAttribute('aria-pressed', 'false');
+      note.style.display    = 'none';
+    }
+  }
+
+  btn.addEventListener('click', () => {
+    applyCsCorrection = !applyCsCorrection;
+    updateBtnStyle();
+    update();
+  });
+
+  // Hover style
+  btn.addEventListener('mouseenter', () => {
+    if (!applyCsCorrection) btn.style.borderColor = 'var(--accent)';
+  });
+  btn.addEventListener('mouseleave', () => {
+    if (!applyCsCorrection) btn.style.borderColor = 'var(--dim)';
+  });
+
+  updateBtnStyle();
+})();
+
+// ── Initial render ──
+update();
+</script>
+</body>
+</html>
